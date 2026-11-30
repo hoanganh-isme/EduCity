@@ -15,7 +15,7 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
   ({ initialQuestion, onSaved, onClose }) => {
     const isEdit = Boolean(initialQuestion);
     const [zone, setZone] = useState<QuestionZone>(initialQuestion?.zone ?? 'lesson');
-    const [zoneId, setZoneId] = useState<string>(initialQuestion?.zoneId ?? '');
+    const [zoneId, setZoneId] = useState<string>(initialQuestion?.lessonId ?? initialQuestion?.zoneId ?? '');
     const [lessonTopic, setLessonTopic] = useState<LessonTopic>(
       initialQuestion?.lessonTopic ?? 'Toán học'
     );
@@ -27,6 +27,8 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
       initialQuestion?.options?.length === 4 ? initialQuestion.options : ['', '', '', '']
     );
     const [correctIndex, setCorrectIndex] = useState(initialQuestion?.correctIndex ?? 0);
+    const [hintLevel1, setHintLevel1] = useState(initialQuestion?.hintLevel1 ?? '');
+    const [hintLevel2, setHintLevel2] = useState(initialQuestion?.hintLevel2 ?? '');
     const [explanation, setExplanation] = useState(initialQuestion?.explanation ?? '');
     const [saving, setSaving] = useState(false);
     const [feedback, setFeedback] = useState<string | null>(null);
@@ -54,6 +56,8 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
           options,
           correctIndex,
           explanation,
+          hintLevel1,
+          hintLevel2,
           createdBy: 'teacher' as const,
         };
 
@@ -66,6 +70,8 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
           setPrompt('');
           setOptions(['', '', '', '']);
           setExplanation('');
+          setHintLevel1('');
+          setHintLevel2('');
         }
         onSaved?.();
       } catch (err) {
@@ -193,6 +199,17 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
                   />
                 </div>
               ))}
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="text-xs font-bold text-slate-700">Gợi ý miễn phí
+                <textarea rows={2} maxLength={600} value={hintLevel1} onChange={(event) => setHintLevel1(event.target.value)}
+                  placeholder="Gợi mở cách nghĩ" className="mt-1 w-full rounded-xl border border-slate-300 p-2 font-normal" />
+              </label>
+              <label className="text-xs font-bold text-slate-700">Gợi ý trả xu
+                <textarea rows={2} maxLength={600} value={hintLevel2} onChange={(event) => setHintLevel2(event.target.value)}
+                  placeholder="Gợi ý thêm một bước" className="mt-1 w-full rounded-xl border border-slate-300 p-2 font-normal" />
+              </label>
             </div>
 
             <label className="block">

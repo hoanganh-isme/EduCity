@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Dices, X } from 'lucide-react';
-import { DICE_BOARD_TILES, DiceTileKind } from '../constants/gameConfig';
-import type { BoardRoll } from '../services/cityActions';
+import { boardKinds, type BoardChallenge, type BoardKind, type BoardRoll, type BoardTile } from '../types/board';
 import { playCelebrationSound, playClickSound, playDiceSound } from '../utils/soundEffects';
 
 interface DiceBoardModalProps {
@@ -10,46 +9,23 @@ interface DiceBoardModalProps {
   diceTurns: number;
   onClose: () => void;
   initialPosition: number;
-  initialMultiplier: 1 | 2;
+  tiles: BoardTile[];
+  challenge?: BoardChallenge | null;
   onRoll: (requestId: string) => Promise<BoardRoll>;
+  onAnswer: (challengeId: string, choice: number | null, requestId: string) => Promise<{ correct: boolean; answer: string }>;
 }
 
-function getTileStyle(kind: DiceTileKind, isActive: boolean): string {
-  const base = isActive
-    ? 'border-rose-500 ring-2 ring-rose-300 shadow-md scale-[1.03]'
-    : 'shadow-2xs';
-
-  switch (kind) {
-    case 'start':
-      return `${base} border-emerald-300 bg-emerald-50/75 text-emerald-800`;
-    case 'coins':
-      return `${base} border-amber-300 bg-amber-50/70 text-amber-800`;
-    case 'chance':
-      return `${base} border-sky-300 bg-sky-50/75 text-sky-700`;
-    case 'diamond':
-      return `${base} border-cyan-300 bg-cyan-50/75 text-cyan-800`;
-    case 'challenge':
-      return `${base} border-rose-200 bg-rose-50/75 text-rose-700`;
-    case 'treasure':
-      return `${base} border-purple-300 bg-purple-50/80 text-purple-800`;
-  }
-}
-
-function getTileIcon(kind: DiceTileKind): string {
-  switch (kind) {
-    case 'start':
-      return '🏁';
-    case 'coins':
-      return '🪙';
-    case 'chance':
-      return '❓';
-    case 'diamond':
-      return '💎';
-    case 'challenge':
-      return '⚡';
-    case 'treasure':
-      return '🎁';
-  }
+function getTileStyle(kind: BoardKind, isActive: boolean): string {
+  const styles: Record<BoardKind, string> = {
+    coins: 'border-amber-300 bg-amber-50 text-amber-800',
+    event: 'border-sky-300 bg-sky-50 text-sky-700',
+    diamond: 'border-cyan-300 bg-cyan-50 text-cyan-800',
+    challenge: 'border-rose-200 bg-rose-50 text-rose-700',
+    pollution: 'border-stone-300 bg-stone-100 text-stone-800',
+    tree: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+    item: 'border-purple-300 bg-purple-50 text-purple-800',
+  };
+  return styles[kind] + (isActive ? ' ring-2 ring-rose-400 shadow-md' : '');
 }
 
 const PIP_POSITIONS: Record<number, [number, number][]> = {
@@ -123,12 +99,13 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
    * Board Game Săn Tài Nguyên dạng vòng quanh 5x5 (16 ô) giống ảnh mẫu
    */
   export const DiceBoardModal: React.FC<DiceBoardModalProps> = React.memo(
-    ({ coins, diamonds, diceTurns, onClose, initialPosition, initialMultiplier, onRoll }) => {
+    ({ coins, diamonds, diceTurns, onClose, initialPosition, tiles, challenge, onRoll, onAnswer }) => {
       const [position, setPosition] = useState(initialPosition);
       const [lastRoll, setLastRoll] = useState<number>(5);
       const [hasRolled, setHasRolled] = useState(false);
       const [rolling, setRolling] = useState(false);
-      const [nextMultiplier, setNextMultiplier] = useState(initialMultiplier);
+      const [answering, setAnswering] = useState(false);
+      const answerReceipt = useRef<{ id: string; choice: number | null; request: string } | null>(null);
       const outstanding = useRef<string | null>(null);
       const busy = useRef(false);
       const [message, setMessage] = useState(
@@ -136,7 +113,7 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
       );
 
       const handleRoll = async () => {
-        if (busy.current || (diceTurns <= 0 && !outstanding.current)) return;
+        if (challenge || busy.current || (diceTurns <= 0 && !outstanding.current)) return;
         busy.current = true;
         setRolling(true);
         playDiceSound();
@@ -150,10 +127,9 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
           setPosition(result.start);
           for (let step = 1; step <= result.roll; step += 1) {
             await new Promise((resolve) => setTimeout(resolve, 110));
-            setPosition((result.start + step) % DICE_BOARD_TILES.length);
+            setPosition((result.start + step) % tiles.length);
             playClickSound();
           }
-          setNextMultiplier(result.nextMultiplier);
           setMessage(result.message);
           if (result.celebrate) playCelebrationSound();
         } catch (err) {
@@ -161,6 +137,26 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
         } finally {
           busy.current = false;
           setRolling(false);
+        }
+      };
+
+      const handleAnswer = async (question: BoardChallenge, choice: number | null) => {
+        if (busy.current) return;
+        busy.current = true;
+        setAnswering(true);
+        if (answerReceipt.current?.id !== question.id || answerReceipt.current.choice !== choice) {
+          answerReceipt.current = { id: question.id, choice, request: crypto.randomUUID() };
+        }
+        try {
+          const result = await onAnswer(question.id, choice, answerReceipt.current.request);
+          answerReceipt.current = null;
+          setMessage(result.correct ? 'Đúng rồi! Đã nhận thưởng thử thách.' : 'Đáp án: ' + result.answer);
+          if (result.correct) playCelebrationSound();
+        } catch (err) {
+          setMessage(err instanceof Error ? err.message : 'Không thể lưu thử thách.');
+        } finally {
+          setAnswering(false);
+          busy.current = false;
         }
       };
 
@@ -192,6 +188,7 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
                 <button
                   type="button"
                   onClick={onClose}
+                  aria-label="Đóng Board Game"
                   className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-white hover:bg-white/30 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
@@ -199,10 +196,26 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
               </div>
             </div>
 
+            {!rolling && challenge && (
+              <section aria-label="Thử thách môi trường" className="m-4 space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
+                <h4 className="font-extrabold text-emerald-900">Thử thách môi trường</h4>
+                <p>{challenge.situation}</p>
+                <p className="font-bold">{challenge.prompt}</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {challenge.options.map((option, i) => <button type="button" key={i} disabled={answering}
+                    onClick={() => handleAnswer(challenge, i)}
+                    className="rounded-lg border border-emerald-300 bg-white p-2 text-left font-semibold hover:bg-emerald-100 disabled:opacity-50">{option}</button>)}
+                </div>
+                <button type="button" disabled={answering} onClick={() => handleAnswer(challenge, null)}
+                  className="rounded-lg bg-white px-3 py-2 text-sm font-bold text-slate-700">Bỏ qua thử thách</button>
+                {message && <p role="status" className="font-semibold">{message}</p>}
+              </section>
+            )}
+
             {/* Bàn cờ 5x5 (16 ô xung quanh + trung tâm điều khiển) */}
             <div className="p-3.5 sm:p-5">
               <div className="grid grid-cols-5 grid-rows-5 gap-2 sm:gap-2.5">
-                {DICE_BOARD_TILES.map((tile) => {
+                {tiles.map((tile) => {
                   const isActive = tile.index === position;
                   return (
                     <div
@@ -222,18 +235,13 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
                         </span>
                       )}
 
-                      <div className="text-lg leading-none sm:text-xl">{getTileIcon(tile.kind)}</div>
+                      <div className="text-lg leading-none sm:text-xl">{boardKinds[tile.kind].split(' ')[0]}</div>
                       <div className="mt-1 text-[10px] font-extrabold leading-tight sm:text-xs">
                         {tile.title}
                       </div>
                       <div className="mt-0.5 text-[9px] font-bold opacity-85 sm:text-[11px]">
-                        {tile.kind === 'coins' || tile.kind === 'start'
-                          ? `${tile.rewardLabel} 🪙`
-                          : tile.kind === 'diamond'
-                            ? `${tile.rewardLabel} 💎`
-                            : tile.kind === 'treasure'
-                              ? `+${tile.coinsDelta} 🪙 +${tile.diamondsDelta} 💎`
-                              : tile.rewardLabel}
+                        {tile.kind === 'coins' ? '+' + tile.coins + ' xu' : tile.kind === 'diamond'
+                          ? '+' + tile.diamonds + ' 💎' : tile.kind === 'pollution' ? tile.greenDelta + ' Xanh' : boardKinds[tile.kind].slice(3)}
                       </div>
                     </div>
                   );
@@ -245,11 +253,6 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3.5 py-1 text-xs font-extrabold text-rose-700">
                       Lượt còn lại: <span className="text-sm">{diceTurns}</span> 🎲
                     </span>
-                    {nextMultiplier === 2 && (
-                      <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-extrabold text-amber-800 animate-pulse">
-                        ⚡ x2 Thưởng lượt tới!
-                      </span>
-                    )}
                   </div>
 
                   <DiceFaceSvg value={lastRoll} rolling={rolling} pristine={!hasRolled} />
@@ -260,7 +263,7 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
 
                   <button
                     type="button"
-                    disabled={rolling || (diceTurns <= 0 && !outstanding.current)}
+                    disabled={rolling || answering || Boolean(challenge) || (diceTurns <= 0 && !outstanding.current)}
                     onClick={handleRoll}
                     className="mt-3 inline-flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-orange-500 via-rose-500 to-pink-500 px-6 py-3 text-sm font-extrabold text-white shadow-md transition hover:brightness-105 disabled:opacity-45 cursor-pointer"
                   >

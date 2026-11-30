@@ -1,20 +1,26 @@
 import { createHash, randomInt } from 'node:crypto';
 import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { GAME_RULES, ISLAND_ZONES } from '../src/constants/gameConfig';
+import { SAMPLE_QUESTIONS } from '../src/constants/sampleQuestions';
 import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome';
 import type { Question, QuizAttempt, StudentProfile } from '../src/types/game';
 import {
-  defaultQuizTiming, getQuizSeconds, MAX_QUIZ_SECONDS, MIN_QUIZ_SECONDS,
+  defaultQuizTiming, defaultHintPolicy, getQuizSeconds, MAX_QUIZ_SECONDS, MIN_QUIZ_SECONDS,
   type ActiveQuiz, type FinishedQuiz, type QuizDecision, type QuizSettingsView,
-  type QuizTimingSettings, type TimedQuiz,
+  type QuizTimingSettings, type TimedQuiz, type HintPolicy,
 } from '../src/types/timedQuiz';
-import { documentId, gradeQuiz, readQuestion, RequestError, setQuizDecision, type SessionQuestion } from './quizRules';
+import { currentWrongIndex, documentId, getHintOffer, gradeQuiz, grantHint, nextUnanswered, quizResumeIndex,
+  readQuestion, RequestError, setQuizDecision, type SessionQuestion } from './quizRules';
+import { builtinHints } from './builtinHints';
+import { HINT_PATH, readHintPolicy } from './hintSettings';
 
 interface QuizSession {
   status: 'started' | 'completed';
   uid: string;
   lessonId: string;
   examId?: string;
+  questionSource?: 'firebase' | 'builtin';
+  hintPolicy?: HintPolicy;
   startedAt: number;
   deadlineAt: number;
   questions: SessionQuestion[];
@@ -68,6 +74,10 @@ function quizView(attemptId: string, session: QuizSession, now: number): ActiveQ
     startedAt: session.startedAt, deadlineAt: session.deadlineAt, serverNow: now,
     questions: session.questions.map(({ id, prompt, options }) => ({ id, prompt, options })),
     decisions: session.decisions,
+    resumeIndex: quizResumeIndex(session.decisions),
+    hintOffers: session.questions.map((question, i) => getHintOffer(question, session.decisions[i], session.decisions,
+      session.hintPolicy ?? defaultHintPolicy)),
+    questionSource: session.questionSource ?? 'firebase',
   };
 }
 
@@ -81,7 +91,8 @@ async function finalize(
   if (!student) throw new RequestError(404, 'Không tìm thấy hồ sơ học sinh.');
   const zone = zoneFor(session.lessonId);
   const answers = gradeQuiz(session.questions, session.decisions);
-  const outcome = computeQuizOutcome(answers.filter((answer) => answer.isCorrect).length, answers.length, student.greenIndex);
+  const outcome = computeQuizOutcome(answers.filter((answer) => answer.isCorrect).length, answers.length, student.greenIndex,
+    answers.filter((answer) => answer.firstAnswerCorrect).length);
   const completedAt = Math.min(now, session.deadlineAt);
   const durationSeconds = Math.max(0, Math.floor((completedAt - session.startedAt) / 1000));
   const completionReason = now >= session.deadlineAt ? 'timeout' : 'submitted';
@@ -94,13 +105,14 @@ async function finalize(
     zoneId: zone.id, zoneTitle: zone.title, zone: zone.zone, ...(zone.topic ? { topic: zone.topic } : {}),
     lessonId: session.lessonId, ...(session.examId ? { examId: session.examId } : {}),
     answers, completedAt, startedAt: session.startedAt, deadlineAt: session.deadlineAt,
-    durationSeconds, completionReason, status: 'completed', schemaVersion: 2,
+    durationSeconds, completionReason, status: 'completed', schemaVersion: 3,
+    questionSource: session.questionSource ?? 'firebase',
     completedQuestionIds: session.questions.map(({ id: questionId }) => questionId),
     totalQuestions: outcome.totalQuestions, correctCount: outcome.correctCount,
     coinsEarned: outcome.coinsEarned, scoreEarned: outcome.scoreEarned, diceTurnsEarned: outcome.diceTurnsEarned,
   };
   tx.create(db.doc(`quiz_attempts/${id}`), attempt);
-  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId), updatedAt: now });
+  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId), updatedAt: Math.max(now, (student.updatedAt ?? 0) + 1) });
   tx.update(db.doc(sessionPath(id)), { status: 'completed', completedAt, durationSeconds, result });
   if (pointer.get('sessionId') === id) tx.update(pointer.ref, { deadlineAt: FieldValue.delete() });
   return result;
@@ -121,24 +133,55 @@ async function selectQuestions(db: Firestore, tx: Transaction, lessonId: string,
       return data?.lessonId === lessonId ? readQuestion(doc.id, data) : null;
     });
     if (questions.some((item) => !item)) throw new RequestError(422, 'Đề thi chứa câu hỏi không hợp lệ.');
-    return questions as SessionQuestion[];
+    return { questions: questions as SessionQuestion[], source: 'firebase' as const };
   }
 
   const bank = db.collection('questions');
   let query: FirebaseFirestore.Query = bank.where('zone', '==', zone.zone);
   if (zone.zone === 'lesson' && zone.topic) query = query.where('lessonTopic', '==', zone.topic);
-  const snapshot = await tx.get(query.limit(100));
-  const questions = snapshot.docs.flatMap((doc) => {
-    const data = doc.data() as Partial<Question> & { lessonId?: string };
-    if (data.lessonId ? data.lessonId !== lessonId : data.zoneId && data.zoneId !== lessonId) return [];
-    const question = readQuestion(doc.id, data);
-    return question ? [question] : [];
+  const [linked, pinned] = await Promise.all([
+    tx.get(bank.where('lessonId', '==', lessonId).limit(100)),
+    tx.get(bank.where('zoneId', '==', lessonId).limit(100)),
+  ]);
+  const pool = new Map<string, SessionQuestion>();
+  let hasData = false;
+  function collect(docs: FirebaseFirestore.QueryDocumentSnapshot[]) {
+    for (const doc of docs) {
+      const data = doc.data() as Partial<Question> & { lessonId?: string };
+      if (data.lessonId ? data.lessonId !== lessonId : data.zoneId && data.zoneId !== lessonId) continue;
+      hasData = true;
+      const question = readQuestion(doc.id, data);
+      if (question) pool.set(doc.id, question);
+    }
+  }
+  collect(linked.docs);
+  collect(pinned.docs);
+  let page = await tx.get(query.limit(100));
+  collect(page.docs);
+  while (!hasData && page.size === 100) {
+    page = await tx.get(query.startAfter(page.docs[page.size - 1]).limit(100));
+    collect(page.docs);
+  }
+  const questions = hasData ? [...pool.values()] : SAMPLE_QUESTIONS.flatMap((question) => {
+    if (question.zone !== zone.zone || (zone.zone === 'lesson' && question.lessonTopic !== zone.topic)) return [];
+    const [hintLevel1, hintLevel2] = builtinHints[question.id] ?? [];
+    const result = readQuestion(question.id, { ...question, hintLevel1, hintLevel2 });
+    return result ? [result] : [];
   });
   for (let i = questions.length - 1; i > 0; i -= 1) {
     const j = randomInt(i + 1);
     [questions[i], questions[j]] = [questions[j], questions[i]];
   }
-  return questions.slice(0, GAME_RULES.QUESTIONS_PER_SESSION);
+  return { questions: questions.slice(0, GAME_RULES.QUESTIONS_PER_SESSION),
+    source: hasData ? 'firebase' as const : 'builtin' as const };
+}
+
+export async function previewQuizQuestions(db: Firestore, rawLessonId: unknown) {
+  const lessonId = zoneFor(documentId(rawLessonId)).id;
+  return db.runTransaction(async (tx) => {
+    const { questions, source } = await selectQuestions(db, tx, lessonId);
+    return { questions, source, hintPolicy: readHintPolicy((await tx.get(db.doc(HINT_PATH))).data()) };
+  });
 }
 
 export async function startQuiz(db: Firestore, uid: string, input: Record<string, unknown>): Promise<TimedQuiz> {
@@ -166,7 +209,8 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
       throw new RequestError(404, 'Không tìm thấy hồ sơ học sinh.');
     }
     const timing = readTiming((await tx.get(db.doc(settingsPath))).data());
-    const questions = await selectQuestions(db, tx, lessonId, examId);
+    const hintPolicy = readHintPolicy((await tx.get(db.doc(HINT_PATH))).data());
+    const { questions, source } = await selectQuestions(db, tx, lessonId, examId);
     if (questions.length === 0) throw new RequestError(404, 'Chưa có câu hỏi phù hợp trong bài này.');
     if (Buffer.byteLength(JSON.stringify(questions), 'utf8') > 300_000) {
       throw new RequestError(422, 'Nội dung bộ câu hỏi vượt quá giới hạn lưu trữ.');
@@ -175,6 +219,7 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
     const deadlineAt = startedAt + getQuizSeconds(timing, lessonId, examId) * 1000;
     const session: QuizSession = {
       status: 'started', uid, lessonId, ...(examId ? { examId } : {}), startedAt, deadlineAt, questions,
+      questionSource: source, hintPolicy,
       decisions: questions.map(() => null),
     };
     tx.create(db.doc(sessionPath(id)), session);
@@ -184,23 +229,59 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
 }
 
 export async function accessQuiz(
-  db: Firestore, uid: string, action: 'resume' | 'answer' | 'submit' | 'timeout',
+  db: Firestore, uid: string, action: 'resume' | 'answer' | 'advance' | 'hint' | 'submit' | 'timeout',
   input: Record<string, unknown> = {},
 ): Promise<TimedQuiz | null> {
+  const requestedId = action === 'resume' ? undefined : documentId(input.attemptId);
   return db.runTransaction(async (tx) => {
-    const pointer = await tx.get(db.doc(pointerPath(uid)));
-    const id: string | undefined = action === 'resume' ? pointer.get('sessionId') : documentId(input.attemptId);
+    const pointerRef = db.doc(pointerPath(uid));
+    const studentRef = db.doc(`students/${uid}`);
+    const [pointer, requested, hintStudent] = await tx.getAll(pointerRef,
+      ...(requestedId ? [db.doc(sessionPath(requestedId))] : []), ...(action === 'hint' ? [studentRef] : []));
+    const id: string | undefined = requestedId ?? pointer.get('sessionId');
     if (!id) return null;
     const ref = db.doc(sessionPath(id));
-    const session = (await tx.get(ref)).data() as QuizSession | undefined;
+    const session = (requested ?? await tx.get(ref)).data() as QuizSession | undefined;
     if (!session || session.uid !== uid) throw new RequestError(404, 'Không tìm thấy lượt làm.');
     if (session.result) return action === 'resume' ? null : session.result;
     const now = Date.now();
     if (now >= session.deadlineAt || action === 'submit') return finalize(db, tx, id, session, now, pointer);
     if (action === 'answer') {
-      const decisions = setQuizDecision(session.questions, session.decisions, documentId(input.questionId), input.choice);
+      const decisions = setQuizDecision(session.questions, session.decisions, documentId(input.questionId), input.choice,
+        { now, startedAt: session.startedAt, round: input.round });
       if (decisions !== session.decisions) tx.update(ref, { decisions });
       session.decisions = decisions;
+    }
+    if (action === 'advance') {
+      const index = nextUnanswered(session.decisions) - 1;
+      const last = session.decisions[index];
+      if (last && !last.advancedAt && session.questions[index].id === input.questionId) {
+        session.decisions[index] = { ...last, advancedAt: now, retryAvailable: false };
+        tx.update(ref, { decisions: session.decisions });
+      }
+    }
+    if (action === 'hint') {
+      const index = currentWrongIndex(session.decisions);
+      const decision = session.decisions[index];
+      if (!decision || session.questions[index].id !== input.questionId || (input.level !== 1 && input.level !== 2)) {
+        throw new RequestError(409, 'Gợi ý chỉ khả dụng cho câu đang trả lời sai.');
+      }
+      const granted = grantHint(session.questions[index], decision, session.decisions,
+        session.hintPolicy ?? defaultHintPolicy, input.level, now);
+      if (granted.cost > 0) {
+        const student = hintStudent?.data();
+        if (!student || student.coins < granted.cost) throw new RequestError(409, `Bạn cần ${granted.cost} xu để mua gợi ý.`);
+        tx.update(studentRef, { coins: student.coins - granted.cost, updatedAt: Math.max(now, (student.updatedAt ?? 0) + 1) });
+        const receiptId = `hint-${id}-${index}`;
+        tx.create(studentRef.collection('city_history').doc(receiptId), {
+          id: receiptId, kind: 'hint', label: 'Mua gợi ý câu hỏi', createdAt: now,
+          coinDelta: -granted.cost, diamondDelta: 0, greenDelta: 0,
+        });
+      }
+      if (granted.decision !== decision) {
+        session.decisions[index] = granted.decision;
+        tx.update(ref, { decisions: session.decisions });
+      }
     }
     return quizView(id, session, now);
   });

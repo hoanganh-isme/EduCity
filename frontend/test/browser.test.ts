@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { firebaseAdmin } from '../server/firebaseAdmin';
+import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
 
-test('mobile quiz keeps its deadline after reload and shows skipped questions after submission', { timeout: 75_000 }, async () => {
+test('mobile gameplay covers quiz reload, hints, construction, cleanup and a board challenge', { timeout: 90_000 }, async () => {
   assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
   assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
   Object.assign(process.env, {
@@ -27,11 +28,18 @@ test('mobile quiz keeps its deadline after reload and shows skipped questions af
   const seed = db.batch();
   seed.set(db.doc(`users/${uid}`), { role: 'student', displayName: 'Học sinh E2E', username });
   seed.set(db.doc('game_settings/quiz_timing'), { defaultSeconds: 60, lessonSeconds: {}, examSeconds: {} });
+  seed.set(db.doc('game_settings/board'), {
+    tiles: defaultBoardTiles.map((tile) => ({ ...tile, kind: 'challenge' })),
+    challenges: [{ id: 'browser-board', prompt: 'Hãy phân loại rác.', situation: 'Rác xuất hiện trong thành phố.',
+      options: ['Chọn tái chế', 'Trộn rác', 'Đốt rác', 'Bỏ ra đường'], correctIndex: 0,
+      reward: { ...noBoardEffect, coins: 25 }, active: true }],
+    events: [],
+  });
   for (const id of ['browser-first', 'browser-second']) {
     seed.set(db.doc(`questions/${id}`), {
       zoneId: zone, zone: 'lesson', lessonTopic: 'Môi trường', difficulty: 'easy',
       prompt: `Câu hỏi giả lập ${id}`, options: ['Đúng', 'Sai', 'Phương án C', 'Phương án D'],
-      correctIndex: 0, explanation: 'Lời giải giả lập.',
+      correctIndex: 0, explanation: 'Lời giải giả lập.', hintLevel1: 'Hãy đọc lại các điều kiện.',
     });
   }
   await seed.commit();
@@ -67,6 +75,21 @@ test('mobile quiz keeps its deadline after reload and shows skipped questions af
       await page.getByRole('heading', { name: /Đã nộp bài · 0\/2/ }).waitFor();
       assert.equal(await page.getByText(/Câu [12] · Đã bỏ qua/).count(), 2);
       await page.getByRole('button', { name: 'Về bản đồ đảo' }).click();
+      await page.getByRole('button', { name: /BÀI 6: KHO LƯƠNG/ }).click();
+      await page.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
+      await page.getByRole('button', { name: 'B. Sai' }).click();
+      await page.getByRole('button', { name: 'Xác nhận đáp án' }).click();
+      await page.getByRole('button', { name: 'Gợi ý miễn phí' }).click();
+      await page.getByText('Gợi ý: Hãy đọc lại các điều kiện.').waitFor();
+      await page.reload();
+      await page.getByText('Gợi ý: Hãy đọc lại các điều kiện.').waitFor();
+      await page.getByRole('button', { name: 'A. Đúng' }).click();
+      await page.getByRole('button', { name: 'Trả lời lại' }).click();
+      await page.getByRole('button', { name: 'Câu tiếp theo' }).click();
+      await page.getByRole('button', { name: 'Bỏ qua' }).click();
+      await page.getByRole('button', { name: 'Nộp bài', exact: true }).click();
+      await page.getByRole('heading', { name: /Đã nộp bài · 1\/2/ }).waitFor();
+      await page.getByRole('button', { name: 'Về bản đồ đảo' }).click();
       await db.doc('game_settings/quiz_timing').update({ defaultSeconds: 10 });
       await page.getByRole('button', { name: /BÀI 6: KHO LƯƠNG/ }).click();
       await page.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
@@ -80,6 +103,33 @@ test('mobile quiz keeps its deadline after reload and shows skipped questions af
         if (!timedOut) await new Promise((resolve) => setTimeout(resolve, 450));
       }
       assert(timedOut, 'Quiz should auto-submit while its dialog is closed.');
+
+      await db.doc(`students/${uid}`).update({ coins: 150, diamonds: 5, greenIndex: 40, diceTurns: 2, litter: { [zone]: 2 } });
+      await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
+      await page.getByText('40% Xanh', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Cửa hàng & Túi đồ' }).click();
+      const shop = page.getByRole('dialog', { name: 'Vật phẩm môi trường' });
+      await shop.getByRole('article').filter({ hasText: 'Chổi quét rác' }).getByRole('button', { name: 'Mua 2 💎' }).click();
+      await shop.getByText('Vật phẩm đã vào túi đồ.').waitFor();
+      await shop.getByRole('button', { name: 'Túi đồ' }).click();
+      await shop.getByRole('button', { name: 'Dọn rác' }).click();
+      await shop.getByText('Đã sử dụng vật phẩm.').waitFor();
+      await shop.getByRole('button', { name: 'Đóng' }).click();
+      assert.equal((await db.doc(`students/${uid}`).get()).get(`litter.${zone}`), 1);
+
+      await page.getByRole('button', { name: 'Xây #1', exact: true }).click();
+      await page.getByRole('button', { name: /30 xu · 1 phút/ }).click();
+      await page.getByRole('heading', { name: 'Đang thi công lên Lv.1' }).waitFor();
+      await page.getByRole('button', { name: /Hoàn thành sớm/ }).click();
+      await page.getByText('Đã hoàn thành công trình!', { exact: true }).waitFor();
+      assert.equal((await db.doc(`students/${uid}`).get()).get('buildings')[0].level, 1);
+      await page.getByRole('button', { name: 'Đóng quản lý công trình' }).click();
+
+      await page.getByRole('button', { name: /Board Game/ }).click();
+      await page.getByRole('button', { name: 'TUNG XÚC XẮC' }).click();
+      await page.getByRole('heading', { name: 'Thử thách môi trường' }).waitFor();
+      await page.getByRole('button', { name: 'Chọn tái chế' }).click();
+      await page.getByText('Đúng rồi! Đã nhận thưởng thử thách.').waitFor();
     } finally {
       await browser.close();
     }

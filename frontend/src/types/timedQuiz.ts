@@ -30,6 +30,33 @@ export interface QuizDecision {
   firstSelectedIndex: number | null;
   firstAnswerCorrect: boolean | null;
   status: 'answered' | 'skipped';
+  finalSelectedIndex?: number | null;
+  finalAnswerCorrect?: boolean;
+  answerAttempts?: { selectedIndex: number; correct: boolean; at: number }[];
+  firstOpenedAt?: number;
+  lastInteractionAt?: number;
+  advancedAt?: number;
+  timeSpentSeconds?: number;
+  freeHintUsed?: boolean;
+  paidHintUsed?: boolean;
+  hintCost?: number;
+  hint?: string;
+  retryAvailable?: boolean;
+}
+
+export interface HintPolicy {
+  freePerQuestion: 0 | 1;
+  paidCost: number;
+  maxPaidQuestions: number;
+}
+
+export const defaultHintPolicy: HintPolicy = { freePerQuestion: 1, paidCost: 5, maxPaidQuestions: 2 };
+
+export interface HintOffer {
+  free: boolean;
+  paid: boolean;
+  paidCost: number;
+  paidRemaining: number;
 }
 
 export interface ActiveQuiz {
@@ -42,6 +69,9 @@ export interface ActiveQuiz {
   serverNow: number;
   questions: { id: string; prompt: string; options: string[] }[];
   decisions: (QuizDecision | null)[];
+  resumeIndex?: number;
+  hintOffers?: (HintOffer | null)[];
+  questionSource?: 'firebase' | 'builtin';
 }
 
 export interface FinishedQuiz {

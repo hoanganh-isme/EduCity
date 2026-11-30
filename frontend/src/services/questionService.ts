@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocs,
   limit,
@@ -13,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../lib/firebase';
 import { GAME_RULES } from '../constants/gameConfig';
+import { validHint } from '../../server/quizRules';
 import { SAMPLE_QUESTIONS } from '../constants/sampleQuestions';
 import { CreateQuestionInput, LessonTopic, Question, QuestionZone } from '../types/game';
 
@@ -132,78 +134,53 @@ export async function fetchAllQuestions(): Promise<Question[]> {
   }));
 }
 
+function questionValues(input: CreateQuestionInput): Omit<Question, 'id' | 'createdAt' | 'createdBy'> {
+  const options = input.options.map((option) => option.trim());
+  const hintLevel1 = validHint(input.hintLevel1, options);
+  const hintLevel2 = validHint(input.hintLevel2, options);
+  if ((input.hintLevel1?.trim() && !hintLevel1) || (input.hintLevel2?.trim() && !hintLevel2)) {
+    throw new Error('Gợi ý phải hướng dẫn suy nghĩ và tránh nêu trực tiếp đáp án.');
+  }
+  const lessonTopic = input.zone === 'lesson' ? input.lessonTopic ?? 'Toán học'
+    : input.zone === 'synthesis' ? 'Tổng hợp' : undefined;
+  return {
+    zone: input.zone,
+    ...(input.zoneId ? { zoneId: input.zoneId, lessonId: input.zoneId } : {}),
+    ...(lessonTopic ? { lessonTopic } : {}),
+    difficulty: input.difficulty, prompt: input.prompt.trim(), options, correctIndex: input.correctIndex,
+    ...(input.explanation?.trim() ? { explanation: input.explanation.trim() } : {}),
+    ...(hintLevel1 ? { hintLevel1 } : {}),
+    ...(hintLevel2 ? { hintLevel2 } : {}),
+  };
+}
+
 /** Giáo viên / Admin thêm câu hỏi mới phân loại theo khu vực */
 export async function createQuestion(input: CreateQuestionInput): Promise<Question> {
-  const payload: Omit<Question, 'id'> = {
-    zone: input.zone,
-    ...(input.zoneId ? { zoneId: input.zoneId } : {}),
-    lessonTopic:
-      input.zone === 'lesson'
-        ? input.lessonTopic ?? 'Toán học'
-        : input.zone === 'synthesis'
-          ? 'Tổng hợp'
-          : undefined,
-    difficulty: input.difficulty,
-    prompt: input.prompt.trim(),
-    options: input.options.map((o) => o.trim()),
-    correctIndex: input.correctIndex,
-    explanation: input.explanation?.trim() || undefined,
-    createdBy: input.createdBy ?? 'teacher',
-    createdAt: Date.now(),
-  };
-
+  const payload: Omit<Question, 'id'> = { ...questionValues(input), createdBy: input.createdBy ?? 'teacher', createdAt: Date.now() };
   if (!isFirebaseConfigured || !db) {
-    const created: Question = {
-      id: `local-q-${Date.now()}`,
-      ...payload,
-    };
-    const current = getLocalCustomQuestions();
-    saveLocalCustomQuestions([created, ...current]);
+    const created: Question = { id: `local-q-${Date.now()}`, ...payload };
+    saveLocalCustomQuestions([created, ...getLocalCustomQuestions()]);
     return created;
   }
-
   const docRef = await addDoc(collection(db, QUESTIONS_COLLECTION), payload);
   return { id: docRef.id, ...payload };
 }
 
-/** Giáo viên cập nhật câu hỏi */
-export async function updateQuestion(
-  questionId: string,
-  input: CreateQuestionInput
-): Promise<Question> {
-  const patch: Omit<Question, 'id'> = {
-    zone: input.zone,
-    ...(input.zoneId ? { zoneId: input.zoneId } : {}),
-    lessonTopic:
-      input.zone === 'lesson'
-        ? input.lessonTopic ?? 'Toán học'
-        : input.zone === 'synthesis'
-          ? 'Tổng hợp'
-          : undefined,
-    difficulty: input.difficulty,
-    prompt: input.prompt.trim(),
-    options: input.options.map((o) => o.trim()),
-    correctIndex: input.correctIndex,
-    explanation: input.explanation?.trim() || undefined,
-    createdBy: input.createdBy ?? 'teacher',
-    createdAt: Date.now(),
-  };
-
+export async function updateQuestion(questionId: string, input: CreateQuestionInput): Promise<void> {
+  const values = questionValues(input);
   if (!isFirebaseConfigured || !db) {
     const current = getLocalCustomQuestions();
-    const idx = current.findIndex((q) => q.id === questionId);
-    const updated: Question = { id: questionId, ...patch };
-    if (idx >= 0) {
-      current[idx] = updated;
-      saveLocalCustomQuestions(current);
-    } else {
-      saveLocalCustomQuestions([updated, ...current]);
-    }
-    return updated;
+    const prior = getMergedLocalBank().find((item) => item.id === questionId);
+    const updated = { id: questionId, ...values, createdBy: prior?.createdBy ?? input.createdBy ?? 'teacher', createdAt: prior?.createdAt ?? Date.now() };
+    saveLocalCustomQuestions([updated, ...current.filter((item) => item.id !== questionId)]);
+    return;
   }
-
-  await updateDoc(doc(db, QUESTIONS_COLLECTION, questionId), patch);
-  return { id: questionId, ...patch };
+  await updateDoc(doc(db, QUESTIONS_COLLECTION, questionId), {
+    ...values,
+    zoneId: values.zoneId ?? deleteField(), lessonId: values.lessonId ?? deleteField(),
+    lessonTopic: values.lessonTopic ?? deleteField(), explanation: values.explanation ?? deleteField(),
+    hintLevel1: values.hintLevel1 ?? deleteField(), hintLevel2: values.hintLevel2 ?? deleteField(),
+  });
 }
 
 /** Giáo viên xóa câu hỏi */

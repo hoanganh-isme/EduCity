@@ -6,6 +6,7 @@ import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebas
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import handler from '../api/gameplay';
 import { firebaseAdmin } from '../server/firebaseAdmin';
+import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
 
 const projectId = 'demo-educity';
 assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
@@ -65,6 +66,7 @@ before(async () => {
     bank.set(db.doc(`questions/${id}`), {
       lessonId: zone, zoneId: zone, zone: 'lesson', lessonTopic: 'Toán học',
       prompt: `Nội dung ${id}`, options: ['Đúng', 'Sai', 'Sai nữa', 'Cũng sai'], correctIndex: 0, explanation: 'Giải thích',
+      hintLevel1: 'Xem lại dữ kiện của bài.', hintLevel2: 'Thử kiểm tra lần lượt các điều kiện.',
     });
   }
   bank.set(db.doc('exams/exam-1'), { lessonId: zone, isActive: true, title: 'Đề thử nghiệm', questionIds: ['qa', 'qb', 'qc'] });
@@ -164,9 +166,118 @@ test('existing build and board actions commit a retry only once', async () => {
   const command = { action: 'city', kind: 'build', plotId: 'plot-1', buildingType: 'eco-park', requestId: 'build-1' };
   const [first, second] = await Promise.all([post(student.idToken, command), post(student.idToken, command)]);
   assert.equal(first.student.coins, 30);
-  assert.equal(second.student.buildings.length, 1);
-  const roll = { action: 'city', kind: 'roll', requestId: 'roll-1' };
+  assert.equal(second.student.buildings.length, 0);
+  assert.equal(second.student.buildingJobs.length, 1);
+  assert.equal(first.queued, true);
+  const balanceAfterOrder = (await db.doc(`students/${student.localId}`).get()).get('coins');
+  assert.equal(balanceAfterOrder, 30);
+  const roll = { action: 'city', kind: 'roll', requestId: 'roll-1', expectedBoardVersion: 0 };
   const played = await post(student.idToken, roll);
   const retried = await post(student.idToken, roll);
-  assert.deepEqual(played, retried);
+  assert.deepEqual(played.roll, retried.roll);
+  assert.equal(played.student.diceTurns, retried.student.diceTurns);
+});
+
+test('built-in questions are served privately for an empty Firebase lesson', async () => {
+  const started = await post(other.idToken, { action: 'start', lessonId: 'zone-lesson-7', requestId: 'builtin-only' });
+  assert(started.questions.length > 0);
+  assert(started.questions.every((question: { id: string }) => question.id.startsWith('q-comp-')));
+  assert.equal('correctIndex' in started.questions[0], false);
+  await post(other.idToken, { action: 'submit', attemptId: started.attemptId });
+  assert.equal((await db.doc(`quiz_attempts/${started.attemptId}`).get()).get('questionSource'), 'builtin');
+});
+
+test('pollution, item purchase and cleanup are atomic and have student history', async () => {
+  const env = { cycleMinutes: 1, greenLoss: 2, warningThreshold: 30, severeThreshold: 10, maxOfflineCycles: 2, maxLitterPerZone: 4 };
+  await post(teacher.idToken, { action: 'save-environment', ...env }, 403);
+  await post(admin.idToken, { action: 'save-environment', ...env });
+  const ref = db.doc(`students/${other.localId}`);
+  await ref.update({ greenIndex: 60, lastEnvironmentUpdateAt: Date.now() - 600_000, pollutionCursor: 0, diamonds: 5, litter: {} });
+  await Promise.all([post(other.idToken, { action: 'city', kind: 'progress' }), post(other.idToken, { action: 'city', kind: 'progress' })]);
+  assert.equal((await ref.get()).get('greenIndex'), 56);
+  const buy = { action: 'city', kind: 'buy', itemId: 'broom', currency: 'diamonds', requestId: 'buy-broom' };
+  await Promise.all([post(other.idToken, buy), post(other.idToken, buy)]);
+  assert.equal((await ref.get()).get('inventory.broom'), 1);
+  assert.equal((await ref.get()).get('diamonds'), 3);
+  const used = await post(other.idToken, { action: 'city', kind: 'use-item', itemId: 'broom', zoneId: zone, requestId: 'use-broom' });
+  assert.equal(used.student.litter[zone], 0);
+  assert.equal(used.student.inventory.broom, 0);
+  assert.equal(used.student.greenIndex, 61);
+  const history = await post(other.idToken, { action: 'city-history' });
+  assert.deepEqual(history.slice(0, 2).map((entry: { kind: string }) => entry.kind), ['use-item', 'buy']);
+});
+
+test('board challenge survives reload and pays only a correct answer once', async () => {
+  await post(teacher.idToken, { action: 'save-board', scope: 'event', value: {} }, 403);
+  await post(other.idToken, { action: 'board-preview' }, 403);
+  const config = await post(admin.idToken, { action: 'board-preview' });
+  await db.doc('game_settings/board').set({
+    ...config,
+    tiles: defaultBoardTiles.map((tile) => ({ ...tile, kind: 'challenge' })),
+    challenges: [{ id: 'fixture', prompt: 'Chọn cách tái chế.', situation: 'Phân loại rác.',
+      options: ['Đúng', 'Sai', 'Sai', 'Sai'], correctIndex: 0, active: true, reward: { ...noBoardEffect, coins: 30 } }],
+  });
+  const ref = db.doc(`students/${other.localId}`);
+  await ref.update({ boardPosition: 0, boardVersion: 0, boardChallenge: null, diceTurns: 2 });
+  const coins = (await ref.get()).get('coins');
+  const first = await post(other.idToken, { action: 'city', kind: 'roll', expectedBoardVersion: 0, requestId: 'challenge-roll-1' });
+  assert(!('correctIndex' in first.student.boardChallenge));
+  const resumed = await post(other.idToken, { action: 'city', kind: 'progress' });
+  assert.deepEqual(resumed.student.boardChallenge, first.student.boardChallenge);
+  const deniedRoll = { action: 'city', kind: 'roll', expectedBoardVersion: 1, requestId: 'roll-while-pending' };
+  await post(other.idToken, deniedRoll, 409);
+  const wrong = await post(other.idToken, { action: 'city', kind: 'board-answer', challengeId: first.student.boardChallenge.id, choice: 1, requestId: 'challenge-wrong' });
+  assert.equal(wrong.boardAnswer.correct, false);
+  assert.equal(wrong.student.coins, coins);
+  const second = await post(other.idToken, { action: 'city', kind: 'roll', expectedBoardVersion: 1, requestId: 'challenge-roll-2' });
+  const answer = { action: 'city', kind: 'board-answer', challengeId: second.student.boardChallenge.id, choice: 0, requestId: 'challenge-right' };
+  const [paid, retry] = await Promise.all([post(other.idToken, answer), post(other.idToken, answer)]);
+  assert.deepEqual(paid.boardAnswer, retry.boardAnswer);
+  assert.equal((await ref.get()).get('coins'), coins + 30);
+});
+
+test('hint purchases survive reload, charge exactly once and keep first-answer analytics separate', async () => {
+  await post(admin.idToken, { action: 'save-hints', freePerQuestion: 1, paidCost: 5, maxPaidQuestions: 2 });
+  await post(teacher.idToken, { action: 'save-hints', freePerQuestion: 1, paidCost: 1, maxPaidQuestions: 2 }, 403);
+  const quiz = await post(student.idToken, { action: 'start', lessonId: zone, examId: 'exam-1', requestId: 'hint-session' });
+  const { attemptId } = quiz;
+  const ref = db.doc(`students/${student.localId}`);
+  const balance = (await ref.get()).get('coins');
+  const decide = (questionId: string, choice: number | null, round = 1) =>
+    post(student.idToken, { action: 'answer', attemptId, questionId, choice, round });
+  const hint = (questionId: string, level: number, expected = 200) =>
+    post(student.idToken, { action: 'hint', attemptId, questionId, level }, expected);
+  for (const [index, questionId] of ['qa', 'qb', 'qc'].entries()) {
+    await decide(questionId, 1);
+    await hint(questionId, 1);
+    const resumed = await post(student.idToken, { action: 'resume' });
+    assert.equal(resumed.resumeIndex, index);
+    assert.equal(resumed.decisions[index].freeHintUsed, true);
+    await decide(questionId, 1, 2);
+    if (index === 2) {
+      await hint(questionId, 2, 409);
+      await decide(questionId, null, 3);
+    } else {
+      const [purchased, retried] = await Promise.all([hint(questionId, 2), hint(questionId, 2)]);
+      assert.equal(purchased.decisions[index].hintCost, 5);
+      assert.equal(retried.decisions[index].hintCost, 5);
+      await decide(questionId, 0, 3);
+      await post(student.idToken, { action: 'advance', attemptId, questionId });
+    }
+  }
+  assert.equal((await ref.get()).get('coins'), balance - 10);
+  const result = await post(student.idToken, { action: 'submit', attemptId });
+  assert.equal(result.outcome.correctCount, 2);
+  assert.equal(result.outcome.coinsEarned, 0);
+  assert.deepEqual(result.answers.map((answer: { firstAnswerCorrect: boolean }) => answer.firstAnswerCorrect), [false, false, false]);
+  assert.equal(result.answers[0].answerAttempts.length, 3);
+  const filter = { action: 'question-report', from: 0, until: Date.now() + 1000, examId: 'exam-1' };
+  await post(student.idToken, filter, 403);
+  const report = await post(teacher.idToken, filter);
+  const qa = report.rows.find((row: { questionId: string }) => row.questionId === 'qa');
+  assert.equal(qa.firstResponses, 2);
+  assert.equal(qa.firstWrong, 1);
+  assert.equal(qa.correctAfterSupport, 1);
+  const fallbackReport = await post(teacher.idToken, { ...filter, examId: '', lessonId: 'zone-lesson-7' });
+  assert.deepEqual(fallbackReport.rows, []);
 });

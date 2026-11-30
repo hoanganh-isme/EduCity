@@ -107,5 +107,11 @@ service cloud.firestore {
     match /city_action_receipts/{receiptId} {
       allow read, write: if false;
     }
+    match /board_pending/{uid} {
+      allow read, write: if false;
+    }
+    match /students/{uid}/city_history/{entryId} {
+      allow read, write: if false;
+    }
   }
 }

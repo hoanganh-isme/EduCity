@@ -23,18 +23,26 @@ import { listAllStudents } from '../services/studentService';
 import { Question, QuizAttempt, StudentProfile } from '../types/game';
 import { QuizTimingSettings } from './QuizTimingSettings';
 import { TeacherQuestionModal } from './TeacherQuestionModal';
+import { EnvironmentSettingsPanel } from './EnvironmentSettingsPanel';
+import { HintSettingsPanel } from './HintSettingsPanel';
+import { QuestionReportPanel } from './QuestionReportPanel';
+import { isOfficialAttempt } from '../services/questionReport';
+import { BoardSettingsPanel } from './BoardSettingsPanel';
+import { CitySettingsPanel } from './CitySettingsPanel';
+import { useAuth } from '../contexts/AuthContext';
 
 interface TeacherDashboardProps {
   onLaunchStudentPreview: () => void;
   onExitToRoleSelect: () => void;
 }
 
-type TeacherTab = 'stats' | 'questions' | 'attempts' | 'settings';
+type TeacherTab = 'stats' | 'questions' | 'attempts' | 'settings' | 'question-report';
 
 export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   onLaunchStudentPreview,
   onExitToRoleSelect,
 }) => {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<TeacherTab>('stats');
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -81,24 +89,26 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     loadAllData();
   }, [loadAllData]);
 
+  const officialAttempts = useMemo(() => attempts.filter(isOfficialAttempt), [attempts]);
+
   // Thống kê tổng quan
   const summaryStats = useMemo(() => {
     const totalStudents = students.length;
-    const totalAttempts = attempts.length;
-    const totalAnswered = attempts.reduce((acc, a) => acc + a.totalQuestions, 0);
-    const totalCorrect = attempts.reduce((acc, a) => acc + a.correctCount, 0);
+    const totalAttempts = officialAttempts.length;
+    const totalAnswered = officialAttempts.reduce((acc, a) => acc + a.totalQuestions, 0);
+    const totalCorrect = officialAttempts.reduce((acc, a) => acc + a.correctCount, 0);
     const avgAccuracy = totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
     const avgGreen =
       totalStudents > 0
         ? Math.round(students.reduce((acc, s) => acc + s.greenIndex, 0) / totalStudents)
         : 0;
     return { totalStudents, totalAttempts, avgAccuracy, avgGreen };
-  }, [students, attempts]);
+  }, [students, officialAttempts]);
 
   // Thống kê theo từng khu vực bài học
   const zoneBreakdown = useMemo(() => {
     return ISLAND_ZONES.map((z) => {
-      const matching = attempts.filter((a) => a.zoneId === z.id);
+      const matching = officialAttempts.filter((a) => a.zoneId === z.id);
       const qTotal = matching.reduce((acc, a) => acc + a.totalQuestions, 0);
       const qCorrect = matching.reduce((acc, a) => acc + a.correctCount, 0);
       const accuracy = qTotal > 0 ? Math.round((qCorrect / qTotal) * 100) : null;
@@ -110,7 +120,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         accuracy,
       };
     });
-  }, [attempts]);
+  }, [officialAttempts]);
 
   const filteredQuestions = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
@@ -263,13 +273,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             className={`rounded-xl px-4 py-2 text-xs font-extrabold ${activeTab === 'settings' ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
             Cấu hình trò chơi
           </button>
+          <button type="button" onClick={() => setActiveTab('question-report')} aria-pressed={activeTab === 'question-report'}
+            className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-extrabold aria-pressed:bg-violet-600 aria-pressed:text-white">Câu hỏi hay sai</button>
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6">
         {loadError && activeTab !== 'settings' && <p role="alert" className="mb-4 text-sm text-rose-800">Không tải được dữ liệu. {loadError}</p>}
-        {activeTab === 'settings' && <QuizTimingSettings />}
+        {activeTab === 'settings' && <div className="grid gap-4 lg:grid-cols-2"><QuizTimingSettings />{user?.role === 'admin' && <><CitySettingsPanel /><EnvironmentSettingsPanel /><BoardSettingsPanel /><HintSettingsPanel /></>}</div>}
         {/* TAB 1: THỐNG KÊ & HỌC SINH */}
+        {activeTab === 'question-report' && <QuestionReportPanel students={students} />}
         {activeTab === 'stats' && (
           <div className="space-y-6">
             {/* KPI Cards */}
@@ -609,6 +622,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                           <span>{att.zoneTitle}</span>
                           <span>{new Date(att.completedAt).toLocaleString('vi-VN')}</span>
                         </div>
+                        {att.questionSource === 'builtin' && <span className="text-[10px] font-bold text-violet-700">Luyện tập EduCity</span>}
                         {att.isTeacherPreview && (
                           <span className="mt-1 inline-block rounded-full bg-violet-200 px-2 py-0.5 text-[10px] font-bold text-violet-900">
                             Lượt làm thử của Giáo viên
@@ -695,6 +709,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                 {ans.options[ans.correctIndex] ?? ''}
                               </div>
                             )}
+                            {(ans.freeHintUsed || ans.paidHintUsed) && <p className="text-slate-600">
+                              Đã dùng gợi ý{ans.paidHintUsed ? ' · ' + ans.hintCost + ' xu' : ''}
+                              {ans.firstSelectedIndex != null && ' · Lần đầu: ' + ans.options[ans.firstSelectedIndex]}
+                            </p>}
                             {ans.explanation && <p className="text-slate-600">{ans.explanation}</p>}
                           </div>
                         </div>

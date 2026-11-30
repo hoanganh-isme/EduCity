@@ -1,0 +1,93 @@
+import type { Firestore } from 'firebase-admin/firestore';
+import { BUILDING_CATALOG } from '../src/constants/gameConfig';
+import { defaultConstruction, type BuildTier, type ConstructionSettings } from '../src/types/cityWorld';
+import { defaultEnvironment, defaultShop, type EnvironmentSettings, type ShopItem } from '../src/types/environment';
+import { documentId, RequestError } from './quizRules';
+
+export const CONSTRUCTION_PATH = 'game_settings/construction';
+export const ENVIRONMENT_PATH = 'game_settings/environment';
+export const SHOP_PATH = 'game_settings/shop';
+
+export function integer(value: unknown, min: number, max: number) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new RequestError(400, `Giá trị phải là số nguyên từ ${min} đến ${max}.`);
+  }
+  return value;
+}
+
+export function readConstruction(raw?: Partial<ConstructionSettings>): ConstructionSettings {
+  return {
+    earlyCompletion: raw?.earlyCompletion ?? defaultConstruction.earlyCompletion,
+    tiers: { ...defaultConstruction.tiers, ...raw?.tiers },
+  };
+}
+
+export async function saveConstruction(db: Firestore, input: Record<string, unknown>) {
+  const { buildingType, level, earlyCompletion } = input;
+  const ref = db.doc(CONSTRUCTION_PATH);
+  return db.runTransaction(async (tx) => {
+    const settings = readConstruction((await tx.get(ref)).data());
+    if (typeof earlyCompletion !== 'boolean') throw new RequestError(400, 'Tùy chọn hoàn thành sớm không hợp lệ.');
+    settings.earlyCompletion = earlyCompletion;
+    if (typeof buildingType !== 'string' || !BUILDING_CATALOG.some(({ type }) => type === buildingType)) {
+      throw new RequestError(400, 'Loại công trình không hợp lệ.');
+    }
+    const tier: BuildTier = {
+      coins: integer(input.coins, 1, 100_000), diamonds: integer(input.diamonds, 1, 1000),
+      seconds: integer(input.seconds, 1, 604_800), score: integer(input.score, 0, 10_000),
+      greenDelta: integer(input.greenDelta, -100, 100),
+    };
+    const index = integer(level, 1, 3) - 1;
+    settings.tiers[buildingType] = settings.tiers[buildingType].map((item, i) => i === index ? tier : item);
+    tx.set(ref, settings);
+    return settings;
+  });
+}
+
+export function readEnvironment(data?: Partial<EnvironmentSettings>): EnvironmentSettings {
+  return { ...defaultEnvironment, ...data };
+}
+
+export function readShop(data?: { items?: ShopItem[] }) {
+  const items = new Map(defaultShop.map((item) => [item.id, item]));
+  for (const item of data?.items ?? []) items.set(item.id, item);
+  return [...items.values()];
+}
+
+export async function saveEnvironment(db: Firestore, input: Record<string, unknown>) {
+  const warningThreshold = integer(input.warningThreshold, 1, 100);
+  const settings: EnvironmentSettings = {
+    cycleMinutes: integer(input.cycleMinutes, 1, 1440), greenLoss: integer(input.greenLoss, 0, 100),
+    warningThreshold, severeThreshold: integer(input.severeThreshold, 0, warningThreshold - 1),
+    maxOfflineCycles: integer(input.maxOfflineCycles, 1, 96),
+    maxLitterPerZone: integer(input.maxLitterPerZone, 1, 99),
+  };
+  await db.doc(ENVIRONMENT_PATH).set(settings);
+  return settings;
+}
+
+export async function saveShopItem(db: Firestore, input: Record<string, unknown>) {
+  const id = documentId(input.id);
+  if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80 ||
+    (input.kind !== 'cleanup' && input.kind !== 'plant') || typeof input.active !== 'boolean') {
+    throw new RequestError(400, 'Tên, loại hoặc trạng thái vật phẩm không hợp lệ.');
+  }
+  const item: ShopItem = {
+    id, name: input.name.trim(), kind: input.kind, active: input.active,
+    coins: integer(input.coins, 1, 100_000), diamonds: integer(input.diamonds, 1, 1000),
+    greenGain: integer(input.greenGain, 1, 100),
+    cleanupUnits: input.kind === 'cleanup' ? integer(input.cleanupUnits, 1, 99) : 0,
+  };
+  const ref = db.doc(SHOP_PATH);
+  return db.runTransaction(async (tx) => {
+    const items = readShop((await tx.get(ref)).data());
+    const index = items.findIndex((existing) => existing.id === id);
+    if (input.create === true && index >= 0) throw new RequestError(409, 'Mã vật phẩm đã tồn tại.');
+    if (index === -1) {
+      if (items.length >= 40) throw new RequestError(400, 'Cửa hàng đã đạt giới hạn vật phẩm.');
+      items.push(item);
+    } else items[index] = item;
+    tx.set(ref, { items });
+    return items;
+  });
+}

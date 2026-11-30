@@ -1,7 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowUpCircle,
   CheckCircle2,
   Eye,
   Hammer,
@@ -20,6 +19,7 @@ import {
   IslandZoneMeta,
 } from '../constants/gameConfig';
 import { BuiltStructure, StudentProfile } from '../types/game';
+import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld';
 import { playBuildSound, playCelebrationSound, playClickSound } from '../utils/soundEffects';
 import { PlotBuildingSvg, TrophyPodiumSvg, ZoneBuildingSvg } from './IslandArtwork';
 
@@ -41,11 +41,27 @@ interface IslandMapProps {
   competitionScore: number;
   visitMode?: IslandVisitMode | null;
   onSelectZone: (zone: IslandZoneMeta) => void;
-  onBuildStructure: (plotId: string, buildingType: string) => Promise<void>;
-  onUpgradeStructure: (plotId: string, useDiamonds?: boolean) => Promise<void>;
+  jobs: BuildingJob[];
+  construction: ConstructionSettings;
+  cityClockOffset: number;
+  onConstruction: (order: { plotId: string; buildingType: string; expectedLevel: number; currency: Currency }) => Promise<boolean>;
+  onAccelerate: (jobId: string) => Promise<void>;
+  litter: Record<string, number>;
+  plantedTrees: Record<string, number>;
+  needsCleanup: boolean;
+  onOpenCleanup: () => void;
   onOpenLeaderboard: () => void;
   onRefresh: () => void;
 }
+
+const coinButton = 'w-full rounded-lg bg-amber-100 p-2 text-xs font-bold text-amber-950 hover:bg-amber-200 disabled:opacity-50';
+const diamondButton = 'w-full rounded-lg bg-sky-600 p-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50';
+const signed = (n: number) => n > 0 ? '+' + n : String(n);
+const formatDuration = (seconds: number) => {
+  const rounded = Math.ceil(seconds);
+  const minutes = Math.floor(rounded / 60);
+  return minutes > 0 ? minutes + ' phút ' + rounded % 60 + ' giây' : rounded + ' giây';
+};
 
 /**
  * Bản đồ Đảo Thành Phố EduCity 2.5D sinh động giống ảnh tham chiếu
@@ -60,8 +76,15 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
     competitionScore,
     visitMode,
     onSelectZone,
-    onBuildStructure,
-    onUpgradeStructure,
+    jobs,
+    construction,
+    cityClockOffset,
+    onConstruction,
+    onAccelerate,
+    litter,
+    plantedTrees,
+    needsCleanup,
+    onOpenCleanup,
     onOpenLeaderboard,
     onRefresh,
   }) => {
@@ -89,6 +112,16 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
     const missionProgressPct = Math.round((completedCount / ISLAND_ZONES.length) * 100);
 
     const activeBuilt = activePlotId ? builtMap.get(activePlotId) : undefined;
+    const activeJob = jobs.find((job) => job.plotId === activePlotId);
+    const activeTier = activeBuilt ? construction.tiers[activeBuilt.buildingType]?.[activeBuilt.level] : undefined;
+    const [now, setNow] = useState(() => Date.now() + cityClockOffset);
+    useEffect(() => {
+      if (!activeJob) return;
+      const tick = () => setNow(Date.now() + cityClockOffset);
+      tick();
+      const timer = window.setInterval(tick, 1000);
+      return () => window.clearInterval(timer);
+    }, [activeJob, cityClockOffset]);
     const activePlotMeta = activePlotId
       ? ISLAND_PLOTS.find((p) => p.id === activePlotId)
       : undefined;
@@ -127,33 +160,16 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
       }
     };
 
-    const handleBuild = async (buildingType: string) => {
-      if (!activePlotId) return;
+    const handleOrder = async (buildingType: string, expectedLevel: number, currency: Currency) => {
+      if (!activePlotId || isBuilding) return;
       setBuildingError(null);
       setIsBuilding(true);
       try {
-        await onBuildStructure(activePlotId, buildingType);
+        const queued = await onConstruction({ plotId: activePlotId, buildingType, expectedLevel, currency });
         playBuildSound();
-        showToast('Xây dựng công trình mới thành công! ✨');
-        setActivePlotId(null);
+        showToast(queued ? 'Công trình đã bắt đầu thi công.' : 'Đã hoàn thành công trình!');
       } catch (err) {
-        setBuildingError(err instanceof Error ? err.message : 'Không thể xây công trình.');
-      } finally {
-        setIsBuilding(false);
-      }
-    };
-
-    const handleUpgrade = async (useDiamonds = false) => {
-      if (!activePlotId) return;
-      setBuildingError(null);
-      setIsBuilding(true);
-      try {
-        await onUpgradeStructure(activePlotId, useDiamonds);
-        playBuildSound();
-        showToast('Nâng cấp công trình thành công! +35 Đồ Sộ 🚀');
-        setActivePlotId(null);
-      } catch (err) {
-        setBuildingError(err instanceof Error ? err.message : 'Không thể nâng cấp công trình.');
+        setBuildingError(err instanceof Error ? err.message : 'Không thể cập nhật công trình.');
       } finally {
         setIsBuilding(false);
       }
@@ -162,6 +178,10 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
     return (
       <div className="min-h-[calc(100vh-64px)] bg-gradient-to-b from-[#9c79c8] via-[#a683d3] to-[#8d68be] px-3 py-4 sm:px-6 sm:py-5">
         <div className="mx-auto max-w-6xl space-y-4">
+          {!visitMode && needsCleanup && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-rose-100 p-3 text-sm font-semibold text-rose-900">
+            Nhiệm vụ vệ sinh: hãy dọn rác hoặc trồng cây để phục hồi chỉ số Xanh.
+            <button type="button" onClick={onOpenCleanup} className="rounded-lg bg-rose-700 px-3 py-2 text-white">Mở túi đồ</button>
+          </div>}
           {/* Banner Chế độ Tham quan Đảo Bạn học HOẶC Banner Nhiệm vụ 7 Khu Vực */}
           {visitMode ? (
             <div className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-pink-200 bg-white/95 px-5 py-3.5 shadow-md sm:flex-row sm:items-center animate-pop-in">
@@ -387,6 +407,8 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                 {/* 7 Công trình Khu Vực Bài Học */}
                 {ISLAND_ZONES.map((zone) => {
                   const isCompleted = completedSet.has(zone.id);
+                  const trashCount = (visitMode ? visitMode.target.litter : litter)?.[zone.id] ?? 0;
+                  const trees = (visitMode ? visitMode.target.plantedTrees : plantedTrees)?.[zone.id] ?? 0;
 
                   return (
                     <button
@@ -407,6 +429,9 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                     >
                       <div className="transition-transform duration-200 group-hover:-translate-y-1.5 group-hover:scale-105 animate-float-slow">
                         <ZoneBuildingSvg type={zone.artType} />
+                        {(trashCount > 0 || trees > 0) && <span className="absolute -right-3 top-0 whitespace-nowrap rounded-full bg-white/95 px-1 text-[10px] font-bold shadow" aria-label={`${trashCount} rác, ${trees} cây`}>
+                          {trashCount > 0 && '🗑️ ' + trashCount} {trees > 0 && '🌳 ' + trees}
+                        </span>}
                       </div>
                       <div
                         className={`-mt-1 rounded-xl border px-2.5 py-1 text-center shadow-md transition ${
@@ -467,6 +492,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                 {/* 8 Ô Đất Xây Dựng & Nâng Cấp Công Trình */}
                 {ISLAND_PLOTS.map((plot) => {
                   const built = builtMap.get(plot.id);
+                  const job = !visitMode && jobs.find((item) => item.plotId === plot.id);
                   return (
                     <button
                       key={plot.id}
@@ -475,7 +501,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                       style={{ left: `${plot.mapX}%`, top: `${plot.mapY}%` }}
                       className="group absolute z-10 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer"
                     >
-                      {built ? (
+                      {job ? <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-extrabold text-amber-900">🚧 Đang thi công</span> : built ? (
                         <>
                           <div className="transition-transform duration-200 group-hover:-translate-y-1 group-hover:scale-105 animate-float-slow">
                             <PlotBuildingSvg buildingType={built.buildingType} />
@@ -524,7 +550,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
               <div>
                 <div className="text-xs font-extrabold text-slate-900">2. Chơi Board Game</div>
                 <div className="text-[11px] text-slate-600">
-                  Tung xúc xắc săn Xu, Năng lượng &amp; Chỉ số xanh.
+                  Tung xúc xắc săn xu, kim cương và chỉ số Xanh.
                 </div>
               </div>
             </div>
@@ -546,7 +572,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
         {/* Modal Xây mới hoặc Nâng cấp công trình */}
         {activePlotId && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl animate-pop-in">
+            <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl animate-pop-in">
               <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <h4 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
@@ -563,6 +589,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                 <button
                   type="button"
                   onClick={() => setActivePlotId(null)}
+                  aria-label="Đóng quản lý công trình"
                   className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 cursor-pointer"
                 >
                   <X className="h-5 w-5" />
@@ -575,93 +602,57 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                 </div>
               )}
 
-              {activeBuilt ? (
-                <div className="space-y-4">
-                  <div className="flex items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+              {activeJob ? (
+                <div className="space-y-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-950">
+                  <h5 className="font-extrabold">Đang thi công lên Lv.{activeJob.targetLevel}</h5>
+                  <progress className="h-3 w-full accent-amber-600" max={100}
+                    value={Math.max(0, Math.min(100, (now - activeJob.startedAt) * 100 / (activeJob.finishesAt - activeJob.startedAt)))} />
+                  <p>{activeJob.finishesAt > now ? `Còn ${formatDuration((activeJob.finishesAt - now) / 1000)}` : 'Đang xác nhận hoàn thành…'}</p>
+                  {construction.earlyCompletion && activeJob.finishesAt > now &&
+                    <button type="button" className={diamondButton} disabled={isBuilding || diamonds < accelerationCost(activeJob, now)}
+                      onClick={async () => {
+                        setIsBuilding(true);
+                        setBuildingError(null);
+                        try { await onAccelerate(activeJob.id); showToast('Đã hoàn thành công trình!'); }
+                        catch (error) { setBuildingError(error instanceof Error ? error.message : 'Không thể hoàn thành sớm.'); }
+                        finally { setIsBuilding(false); }
+                      }}>Hoàn thành sớm ({accelerationCost(activeJob, now)} 💎)</button>}
+                </div>
+              ) : activeBuilt ? (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
                     <PlotBuildingSvg buildingType={activeBuilt.buildingType} />
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-extrabold text-emerald-950">
-                          {activeBuilt.name}
-                        </span>
-                        <span className="rounded-full bg-emerald-200 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
-                          Lv.{activeBuilt.level}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-emerald-800">
-                        Nâng cấp giúp tăng +10% Môi trường xanh và +35 điểm Đồ Sộ trên Bảng xếp hạng!
-                      </p>
+                      <p className="font-extrabold text-emerald-950">{activeBuilt.name} · Lv.{activeBuilt.level}</p>
+                      {activeTier && <p className="text-xs text-emerald-900">Khi hoàn thành: {signed(activeTier.greenDelta)} điểm Xanh · +{activeTier.score} Đồ Sộ</p>}
                     </div>
                   </div>
-
-                  {activeBuilt.level < GAME_RULES.MAX_BUILDING_LEVEL ? (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        disabled={
-                          isBuilding || coins < GAME_RULES.UPGRADE_BASE_COST * activeBuilt.level
-                        }
-                        onClick={() => handleUpgrade(false)}
-                        className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-sky-600 py-3 text-xs font-extrabold text-white shadow-sm disabled:opacity-50 cursor-pointer"
-                      >
-                        <ArrowUpCircle className="h-4 w-4" />
-                        Nâng Lv.{activeBuilt.level + 1} (
-                        {GAME_RULES.UPGRADE_BASE_COST * activeBuilt.level} xu)
+                  {activeTier ? (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <button type="button" className={coinButton} disabled={isBuilding || coins < activeTier.coins}
+                        onClick={() => handleOrder(activeBuilt.buildingType, activeBuilt.level, 'coins')}>
+                        Nâng cấp · {activeTier.coins} xu · {formatDuration(activeTier.seconds)}
                       </button>
-                      <button
-                        type="button"
-                        disabled={isBuilding || diamonds < activeBuilt.level + 1}
-                        onClick={() => handleUpgrade(true)}
-                        className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 py-3 text-xs font-extrabold text-white shadow-sm disabled:opacity-50 cursor-pointer"
-                      >
-                        <span>💎</span>
-                        Nâng nhanh Lv.{activeBuilt.level + 1} ({activeBuilt.level + 1} 💎)
+                      <button type="button" className={diamondButton} disabled={isBuilding || diamonds < activeTier.diamonds}
+                        onClick={() => handleOrder(activeBuilt.buildingType, activeBuilt.level, 'diamonds')}>
+                        Nâng ngay · {activeTier.diamonds} 💎
                       </button>
                     </div>
-                  ) : (
-                    <div className="rounded-xl bg-amber-50 px-4 py-3 text-center text-xs font-extrabold text-amber-800">
-                      🌟 Công trình đã đạt cấp tối đa Lv.{GAME_RULES.MAX_BUILDING_LEVEL}!
-                    </div>
-                  )}
+                  ) : <p className="rounded-xl bg-amber-50 p-3 text-sm font-bold">Công trình đã đạt cấp tối đa.</p>}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   {BUILDING_CATALOG.map((item) => {
-                    const canAfford = coins >= item.cost;
+                    const tier = construction.tiers[item.type][0];
                     return (
-                      <button
-                        key={item.type}
-                        type="button"
-                        disabled={isBuilding || !canAfford}
-                        onClick={() => handleBuild(item.type)}
-                        className={`flex flex-col justify-between rounded-2xl border p-3.5 text-left transition ${
-                          canAfford
-                            ? 'border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/50 cursor-pointer'
-                            : 'border-slate-100 bg-slate-50 opacity-60 cursor-not-allowed'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-2xl">{item.icon}</span>
-                            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800">
-                              {item.cost} xu
-                            </span>
-                          </div>
-                          <div className="mt-2 text-xs font-extrabold text-slate-900">
-                            {item.name}
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-slate-600">{item.description}</p>
-                        </div>
-
-                        <div className="mt-2.5 flex items-center gap-2 text-[10px] font-extrabold">
-                          <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-emerald-800">
-                            +{item.greenBonus}% Xanh
-                          </span>
-                          <span className="rounded-md bg-violet-100 px-1.5 py-0.5 text-violet-800">
-                            +{item.scoreBonus} Đồ Sộ
-                          </span>
-                        </div>
-                      </button>
+                      <article key={item.type} className="space-y-2 rounded-xl border border-slate-200 p-3">
+                        <h5 className="text-sm font-extrabold">{item.icon} {item.name}</h5>
+                        <p className="text-xs text-slate-600">{signed(tier.greenDelta)} điểm Xanh · +{tier.score} Đồ Sộ</p>
+                        <button type="button" className={coinButton} disabled={isBuilding || coins < tier.coins}
+                          onClick={() => handleOrder(item.type, 0, 'coins')}>{tier.coins} xu · {formatDuration(tier.seconds)}</button>
+                        <button type="button" className={diamondButton} disabled={isBuilding || diamonds < tier.diamonds}
+                          onClick={() => handleOrder(item.type, 0, 'diamonds')}>Xây ngay · {tier.diamonds} 💎</button>
+                      </article>
                     );
                   })}
                 </div>

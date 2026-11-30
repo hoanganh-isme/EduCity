@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { LoginForm } from './components/auth/LoginForm';
 import { RegisterForm } from './components/auth/RegisterForm';
@@ -6,14 +6,20 @@ import { TeacherLoginForm } from './components/auth/TeacherLoginForm';
 import { DiceBoardModal } from './components/DiceBoardModal';
 import { IslandMap } from './components/IslandMap';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { CityShopModal, type ShopAction } from './components/CityShopModal';
 import { QuizModal } from './components/QuizModal';
-import { TeacherDashboard } from './components/TeacherDashboard';
 import { TopHud } from './components/TopHud';
-import { CHANCE_CARDS, GAME_RULES, ISLAND_ZONES, IslandZoneMeta } from './constants/gameConfig';
+import { GAME_RULES, ISLAND_ZONES, IslandZoneMeta } from './constants/gameConfig';
 import { useAuth } from './contexts/AuthContext';
 import { auth } from './lib/firebase';
-import { buildPatch, heartPatch, rollPatch, upgradePatch, type BoardRoll } from './services/cityActions';
-import { runCityAction, timedQuizApi } from './services/gameplayApi';
+import { heartPatch } from './services/cityActions';
+import { answerBoard, rollBoard } from './services/boardPlay';
+import { defaultBoardTiles, type BoardRoll, type BoardSettings, type ChallengeSetting } from './types/board';
+import { boardApi, environmentApi, runCityAction, timedQuizApi } from './services/gameplayApi';
+import { accelerateConstruction, orderConstruction, settleConstruction } from './services/construction';
+import { defaultConstruction, type Currency } from './types/cityWorld';
+import { defaultEnvironment, defaultShop } from './types/environment';
+import { buyShopItem, useShopItem } from './services/environment';
 import { quizStudentPatch } from './services/quizOutcome';
 import { fetchTopLeaderboard } from './services/leaderboardService';
 import { buildDefaultStudent, getOrCreateStudentByUid, getStudentByIdOrDemo, updateStudentIdentity } from './services/studentService';
@@ -21,12 +27,23 @@ import type { LeaderboardEntry, QuizOutcome, StudentProfile } from './types/game
 import type { TimedQuiz } from './types/timedQuiz';
 import { setSoundEnabled } from './utils/soundEffects';
 
+const TeacherDashboard = lazy(() => import('./components/TeacherDashboard')
+  .then(({ TeacherDashboard }) => ({ default: TeacherDashboard })));
+
 export default function App() {
   const { user, loading: authLoading, logout } = useAuth();
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'teacher-login'>('login');
 
   const [student, setStudent] = useState<StudentProfile | null>(null);
   const [loadingStudent, setLoadingStudent] = useState(false);
+  const [construction, setConstruction] = useState(defaultConstruction);
+  const [environment, setEnvironment] = useState(defaultEnvironment);
+  const [shop, setShop] = useState(defaultShop);
+  const [boardTiles, setBoardTiles] = useState(defaultBoardTiles);
+  const [previewBoard, setPreviewBoard] = useState<BoardSettings | null>(null);
+  const [previewChallenge, setPreviewChallenge] = useState<ChallengeSetting | null>(null);
+  const [shopTab, setShopTab] = useState<'shop' | 'bag' | null>(null);
+  const [cityClockOffset, setCityClockOffset] = useState(0);
   const [isTeacherPreview, setIsTeacherPreview] = useState(false);
   const [previewStudent, setPreviewStudent] = useState<StudentProfile | null>(null);
 
@@ -54,6 +71,50 @@ export default function App() {
     }
   }, []);
 
+  const applyCitySnapshot = useCallback((result: Awaited<ReturnType<typeof runCityAction>>) => {
+    if (auth?.currentUser?.uid !== result.student.id) return;
+    setConstruction(result.construction);
+    setEnvironment(result.environment);
+    setShop(result.shop);
+    setBoardTiles(result.boardTiles);
+    setCityClockOffset(result.serverNow - Date.now());
+    setStudent((prev) => prev?.id === result.student.id && prev.updatedAt > result.student.updatedAt ? prev : result.student);
+  }, []);
+
+  const refreshCity = useCallback(async () => {
+    if (user?.role !== 'student') return;
+    applyCitySnapshot(await runCityAction({ kind: 'progress' }));
+  }, [user?.role, applyCitySnapshot]);
+
+  const nextJobAt = (activeStudent?.buildingJobs ?? []).reduce((time, job) => Math.min(time, job.finishesAt), Infinity);
+  const nextPollutionAt = !isTeacherPreview && activeStudent?.lastEnvironmentUpdateAt !== undefined
+    ? activeStudent.lastEnvironmentUpdateAt + environment.cycleMinutes * 60_000 : Infinity;
+  const nextCityUpdateAt = Math.min(nextJobAt, nextPollutionAt);
+  useEffect(() => {
+    if (!Number.isFinite(nextCityUpdateAt)) return;
+    let active = true;
+    let timer: number;
+    const complete = () => {
+      if (document.hidden && !isTeacherPreview) return;
+      if (isTeacherPreview) {
+        setPreviewStudent((prev) => prev ? settleConstruction(prev, Date.now()) : prev);
+      } else {
+        refreshCity().then(() => { if (active) void refreshLeaderboard(); }).catch(() => {
+          if (active) timer = window.setTimeout(complete, 5000);
+        });
+      }
+    };
+    timer = window.setTimeout(complete, Math.max(200, nextCityUpdateAt - Date.now() - (isTeacherPreview ? 0 : cityClockOffset) + 150));
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [nextCityUpdateAt, cityClockOffset, isTeacherPreview, refreshCity, refreshLeaderboard]);
+
+  useEffect(() => {
+    if (user?.role !== 'student') return;
+    const sync = () => { if (!document.hidden) void refreshCity().catch(console.error); };
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, [user?.role, refreshCity]);
+
   useEffect(() => {
     if (!user) {
       setStudent(null);
@@ -62,6 +123,7 @@ export default function App() {
       setActiveZone(null);
       setResumedQuiz(null);
       setShowDiceModal(false);
+      setShopTab(null);
       setShowLeaderboardModal(false);
       setVisitingTarget(null);
       return;
@@ -73,7 +135,9 @@ export default function App() {
     setLoadingStudent(true);
     getOrCreateStudentByUid(user.uid, user.displayName)
       .then((profile) => {
-        if (active) setStudent(profile);
+        if (!active) return null;
+        setStudent(profile);
+        void refreshCity().catch(console.error);
         return timedQuizApi.resume();
       })
       .then((quiz) => {
@@ -99,7 +163,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [user, refreshLeaderboard]);
+  }, [user, refreshLeaderboard, refreshCity]);
 
   const handleToggleSound = useCallback(() => {
     setSoundOn((prev) => {
@@ -118,6 +182,7 @@ export default function App() {
     setActiveZone(null);
     setResumedQuiz(null);
     setShowDiceModal(false);
+    setShopTab(null);
     setShowLeaderboardModal(false);
     setVisitingTarget(null);
   }, [logout]);
@@ -128,6 +193,8 @@ export default function App() {
     demo.diamonds = 7;
     demo.diceTurns = 3;
     setPreviewStudent(demo);
+    setPreviewChallenge(null);
+    void boardApi.settings().then(setPreviewBoard).catch(console.error);
     setIsTeacherPreview(true);
     setVisitingTarget(null);
     refreshLeaderboard();
@@ -139,6 +206,7 @@ export default function App() {
     setActiveZone(null);
     setResumedQuiz(null);
     setShowDiceModal(false);
+    setShopTab(null);
     setShowLeaderboardModal(false);
     setVisitingTarget(null);
   }, []);
@@ -166,43 +234,78 @@ export default function App() {
     }
   }, [isTeacherPreview, user, refreshLeaderboard]);
 
-  const handleBuildStructure = useCallback(async (plotId: string, buildingType: string) => {
-    if (!activeStudent) return;
+  const handleConstruction = useCallback(async (order: { plotId: string; buildingType: string; expectedLevel: number; currency: Currency }) => {
+    if (!activeStudent) throw new Error('Không tìm thấy thành phố.');
     if (isTeacherPreview) {
-      setPreviewStudent({ ...activeStudent, ...buildPatch(activeStudent, plotId, buildingType, Date.now()) });
-      return;
+      const now = Date.now();
+      const result = orderConstruction(settleConstruction(activeStudent, now), construction, { ...order, id: crypto.randomUUID() }, now);
+      setPreviewStudent(result.student);
+      return result.queued;
     }
-    const result = await runCityAction({ kind: 'build', plotId, buildingType });
-    setStudent(result.student);
+    const result = await (order.expectedLevel === 0
+      ? runCityAction({ kind: 'build', ...order })
+      : runCityAction({ kind: 'upgrade', ...order }));
+    applyCitySnapshot(result);
     void refreshLeaderboard();
-  }, [activeStudent, isTeacherPreview, refreshLeaderboard]);
+    return result.queued;
+  }, [activeStudent, isTeacherPreview, construction, applyCitySnapshot, refreshLeaderboard]);
 
-  const handleUpgradeStructure = useCallback(async (plotId: string, useDiamonds = false) => {
+  const handleAccelerate = useCallback(async (jobId: string) => {
     if (!activeStudent) return;
     if (isTeacherPreview) {
-      setPreviewStudent({ ...activeStudent, ...upgradePatch(activeStudent, plotId, useDiamonds) });
+      const now = Date.now();
+      setPreviewStudent(accelerateConstruction(settleConstruction(activeStudent, now), construction, jobId, now));
       return;
     }
-    const expectedLevel = activeStudent.buildings.find((item) => item.plotId === plotId)?.level;
-    if (expectedLevel === undefined) throw new Error('Không tìm thấy công trình.');
-    const result = await runCityAction({ kind: 'upgrade', plotId, useDiamonds, expectedLevel });
-    setStudent(result.student);
+    applyCitySnapshot(await runCityAction({ kind: 'accelerate', jobId }));
     void refreshLeaderboard();
-  }, [activeStudent, isTeacherPreview, refreshLeaderboard]);
+  }, [activeStudent, isTeacherPreview, construction, applyCitySnapshot, refreshLeaderboard]);
 
   const handleBoardRoll = useCallback(async (requestId: string): Promise<BoardRoll> => {
     if (!activeStudent) throw new Error('Không tìm thấy thành phố.');
     if (isTeacherPreview) {
-      const { result, patch } = rollPatch(activeStudent, Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * CHANCE_CARDS.length));
-      setPreviewStudent({ ...activeStudent, ...patch });
+      if (!previewBoard) throw new Error('Chưa tải được cấu hình Board Game.');
+      const { result, student: next, challenge } = rollBoard(activeStudent, previewBoard, environment, requestId,
+        (size) => Math.floor(Math.random() * size));
+      setPreviewStudent(next);
+      setPreviewChallenge(challenge);
       return result;
     }
-    const result = await runCityAction({ kind: 'roll' }, requestId);
+    const result = await runCityAction({ kind: 'roll', expectedBoardVersion: activeStudent.boardVersion ?? 0 }, requestId);
     if (!result.roll) throw new Error('Không tìm thấy kết quả tung xúc xắc.');
-    setStudent(result.student);
+    applyCitySnapshot(result);
     void refreshLeaderboard();
     return result.roll;
-  }, [activeStudent, isTeacherPreview, refreshLeaderboard]);
+  }, [activeStudent, isTeacherPreview, previewBoard, environment, applyCitySnapshot, refreshLeaderboard]);
+
+  const handleBoardAnswer = useCallback(async (challengeId: string, choice: number | null, requestId: string) => {
+    if (!activeStudent) throw new Error('Không tìm thấy thành phố.');
+    if (isTeacherPreview) {
+      if (!previewChallenge || previewChallenge.id !== challengeId) throw new Error('Thử thách đã kết thúc.');
+      const result = answerBoard(activeStudent, previewChallenge, choice, environment);
+      setPreviewStudent(result.student);
+      setPreviewChallenge(null);
+      return result;
+    }
+    const result = await runCityAction({ kind: 'board-answer', challengeId, choice }, requestId);
+    if (!result.boardAnswer) throw new Error('Không tìm thấy kết quả thử thách.');
+    applyCitySnapshot(result);
+    void refreshLeaderboard();
+    return result.boardAnswer;
+  }, [activeStudent, isTeacherPreview, previewChallenge, environment, applyCitySnapshot, refreshLeaderboard]);
+
+  const handleShopAction = useCallback(async (action: ShopAction, requestId: string) => {
+    if (!activeStudent) throw new Error('Không tìm thấy thành phố.');
+    if (isTeacherPreview) {
+      const item = shop.find(({ id }) => id === action.itemId);
+      if (!item) throw new Error('Không tìm thấy vật phẩm.');
+      setPreviewStudent(action.kind === 'buy' ? buyShopItem(activeStudent, item, action.currency)
+        : useShopItem(activeStudent, item, action.zoneId));
+      return;
+    }
+    applyCitySnapshot(await runCityAction(action, requestId));
+    void refreshLeaderboard();
+  }, [activeStudent, isTeacherPreview, shop, applyCitySnapshot, refreshLeaderboard]);
 
   const handleVisitStudent = useCallback(async (studentId: string) => {
     const target = await getStudentByIdOrDemo(studentId);
@@ -218,9 +321,9 @@ export default function App() {
       return;
     }
     const result = await runCityAction({ kind: 'heart', targetId: visitingTarget.id });
-    setStudent(result.student);
+    applyCitySnapshot(result);
     void refreshLeaderboard();
-  }, [activeStudent, visitingTarget, isTeacherPreview, refreshLeaderboard]);
+  }, [activeStudent, visitingTarget, isTeacherPreview, applyCitySnapshot, refreshLeaderboard]);
 
   const myRank = useMemo(() => {
     if (!activeStudent || leaderboard.length === 0) return null;
@@ -257,10 +360,9 @@ export default function App() {
   // 3. Màn hình Giáo viên / Quản trị viên
   if (isStaff && !isTeacherPreview) {
     return (
-      <TeacherDashboard
-        onLaunchStudentPreview={handleLaunchStudentPreview}
-        onExitToRoleSelect={handleLogout}
-      />
+      <Suspense fallback={<p role="status" className="p-6 text-sm font-bold">Đang tải bảng điều khiển…</p>}>
+        <TeacherDashboard onLaunchStudentPreview={handleLaunchStudentPreview} onExitToRoleSelect={handleLogout} />
+      </Suspense>
     );
   }
 
@@ -284,6 +386,8 @@ export default function App() {
         isTeacherPreview={isTeacherPreview}
         onToggleSound={handleToggleSound}
         onOpenDiceGame={() => setShowDiceModal(true)}
+        onOpenShop={() => setShopTab('shop')}
+        environment={environment}
         onOpenLeaderboard={() => setShowLeaderboardModal(true)}
         onUpdateIdentity={handleUpdateIdentity}
         onExitToRoleSelect={handleLogout}
@@ -316,10 +420,17 @@ export default function App() {
           }
           setQuizVisible(true);
         }}
-        onBuildStructure={handleBuildStructure}
-        onUpgradeStructure={handleUpgradeStructure}
+        jobs={activeStudent.buildingJobs ?? []}
+        construction={construction}
+        cityClockOffset={isTeacherPreview ? 0 : cityClockOffset}
+        litter={activeStudent.litter ?? {}}
+        plantedTrees={activeStudent.plantedTrees ?? {}}
+        needsCleanup={activeStudent.greenIndex < environment.severeThreshold}
+        onOpenCleanup={() => setShopTab('bag')}
+        onConstruction={handleConstruction}
+        onAccelerate={handleAccelerate}
         onOpenLeaderboard={() => setShowLeaderboardModal(true)}
-        onRefresh={refreshLeaderboard}
+        onRefresh={() => { void refreshCity().catch(console.error); void refreshLeaderboard(); }}
       />
 
       {activeZone && (
@@ -327,6 +438,11 @@ export default function App() {
           zoneMeta={activeZone}
           initialQuiz={resumedQuiz}
           previewGreenIndex={isTeacherPreview ? activeStudent.greenIndex : undefined}
+          previewCoins={activeStudent.coins}
+          onHintPurchased={(cost) => {
+            if (isTeacherPreview) setPreviewStudent((prev) => prev ? { ...prev, coins: prev.coins - cost } : prev);
+            else void refreshCity().catch(console.error);
+          }}
           visible={quizVisible}
           onClose={(keepRunning) => {
             setQuizVisible(false);
@@ -339,6 +455,10 @@ export default function App() {
         />
       )}
 
+      {shopTab && <CityShopModal student={activeStudent} items={shop} initialTab={shopTab}
+        onAction={handleShopAction} loadHistory={isTeacherPreview ? undefined : environmentApi.history}
+        onClose={() => setShopTab(null)} />}
+
       {showDiceModal && (
         <DiceBoardModal
           coins={activeStudent.coins}
@@ -346,7 +466,9 @@ export default function App() {
           diceTurns={activeStudent.diceTurns}
           onClose={() => setShowDiceModal(false)}
           initialPosition={activeStudent.boardPosition ?? 0}
-          initialMultiplier={activeStudent.boardMultiplier ?? 1}
+          tiles={isTeacherPreview ? previewBoard?.tiles ?? defaultBoardTiles : boardTiles}
+          challenge={activeStudent.boardChallenge}
+          onAnswer={handleBoardAnswer}
           onRoll={handleBoardRoll}
         />
       )}

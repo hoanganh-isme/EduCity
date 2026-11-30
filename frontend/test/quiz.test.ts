@@ -3,6 +3,11 @@ import { test } from 'node:test';
 import { gradeQuiz, setQuizDecision, type SessionQuestion } from '../server/quizRules';
 import { computeQuizOutcome } from '../src/services/quizOutcome';
 import { defaultQuizTiming, getQuizSeconds, secondsUntilDeadline } from '../src/types/timedQuiz';
+import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction';
+import { accelerationCost, defaultConstruction } from '../src/types/cityWorld';
+import type { StudentProfile } from '../src/types/game';
+import { buyShopItem, settleEnvironment, useShopItem } from '../src/services/environment';
+import { defaultEnvironment, defaultShop } from '../src/types/environment';
 
 const questions: SessionQuestion[] = [
   { id: 'a', prompt: 'Câu A', options: ['A', 'B', 'C', 'D'], correctIndex: 2, explanation: 'Giải thích A' },
@@ -38,4 +43,49 @@ test('validated decisions preserve the first answer and reject out-of-order ques
   assert.equal(setQuizDecision(questions, choices, 'a', null), choices);
   assert.equal(setQuizDecision(questions, choices, 'a', 3), choices);
   assert.equal(gradeQuiz(questions, choices)[0].isCorrect, true);
+});
+
+const city: StudentProfile = {
+  id: 's', name: 'Test', className: '5A', coins: 100, diamonds: 5, greenIndex: 60, diceTurns: 0,
+  buildings: [], competitionScore: 0, createdAt: 0, updatedAt: 0,
+};
+const order = { id: 'job', plotId: 'plot-1', buildingType: 'eco-park', expectedLevel: 0, currency: 'coins' as const };
+
+test('coin construction charges once, persists a deadline and awards results at completion', () => {
+  const created = orderConstruction(city, defaultConstruction, order, 1000);
+  assert.equal(created.student.coins, 70);
+  assert.equal(created.student.buildings.length, 0);
+  assert.throws(() => orderConstruction(created.student, defaultConstruction, order, 1200), /đang thi công/);
+  assert.equal(settleConstruction(created.student, 60_999), created.student);
+  const complete = settleConstruction(created.student, 61_000);
+  assert.equal(complete.buildings[0].level, 1);
+  assert.equal(complete.greenIndex, 57);
+  assert.equal(complete.cityScore, 20);
+  assert.equal(settleConstruction(complete, 90_000), complete);
+});
+
+test('diamond construction completes immediately and acceleration charges for remaining time', () => {
+  const instant = orderConstruction(city, defaultConstruction, { ...order, currency: 'diamonds' }, 1000);
+  assert.equal(instant.student.diamonds, 3);
+  assert.equal(instant.student.buildings[0].level, 1);
+  const started = orderConstruction(city, defaultConstruction, order, 1000);
+  assert.equal(accelerationCost(started.student.buildingJobs![0], 31_000), 1);
+  const done = accelerateConstruction(started.student, defaultConstruction, 'job', 31_000);
+  assert.equal(done.diamonds, 4);
+  assert.equal(done.greenIndex, 57);
+});
+
+test('offline pollution is capped, consumed once, and cleanup consumes one purchased item', () => {
+  const config = { ...defaultEnvironment, cycleMinutes: 1, maxOfflineCycles: 2 };
+  const polluted = settleEnvironment({ ...city, lastEnvironmentUpdateAt: 0 }, config, 600_000);
+  assert.equal(polluted.greenIndex, 56);
+  assert.equal(Object.values(polluted.litter ?? {}).reduce((sum, count) => sum + count, 0), 2);
+  assert.equal(settleEnvironment(polluted, config, 600_000), polluted);
+  const purchased = buyShopItem(polluted, defaultShop[0], 'coins');
+  assert.equal(purchased.coins, 0);
+  assert.throws(() => buyShopItem(purchased, defaultShop[0], 'coins'));
+  const clean = useShopItem(purchased, defaultShop[0], 'zone-lesson-1');
+  assert.equal(clean.litter?.['zone-lesson-1'], 0);
+  assert.equal(clean.inventory?.broom, 0);
+  assert.equal(clean.greenIndex, 61);
 });

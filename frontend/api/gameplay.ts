@@ -1,9 +1,13 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { cityAction } from '../server/city';
+import { cityAction, cityHistory } from '../server/city';
+import { BOARD_PATH, readBoard, saveBoard } from '../server/boardSettings';
+import { HINT_PATH, readHintPolicy, saveHintPolicy } from '../server/hintSettings';
+import { questionAnalytics } from '../server/questionAnalytics';
+import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop, saveConstruction, saveEnvironment, saveShopItem } from '../server/citySettings';
 import { firebaseAdmin } from '../server/firebaseAdmin';
 import { RequestError } from '../server/quizRules';
-import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz';
+import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, previewQuizQuestions, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz';
 
 async function bodyFrom(req: IncomingMessage & { body?: unknown }): Promise<Record<string, unknown>> {
   if (Number(req.headers['content-length']) > 8192) throw new RequestError(413, 'Yêu cầu quá lớn.');
@@ -60,6 +64,35 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       managedLessonIds: Array.isArray(user.managedLessonIds) ? user.managedLessonIds : [],
     };
     const input = await bodyFrom(req);
+    if (input.action === 'question-report') {
+      if (actor.role === 'student') throw new RequestError(403, 'Báo cáo chỉ dành cho giáo viên.');
+      return send(res, 200, await questionAnalytics(db, input));
+    }
+    if (input.action === 'quiz-preview-questions') {
+      if (actor.role === 'student') throw new RequestError(403, 'Bản làm thử dành cho giáo viên.');
+      return send(res, 200, await previewQuizQuestions(db, input.lessonId));
+    }
+    if (input.action === 'hint-settings' || input.action === 'save-hints') {
+      if (actor.role !== 'admin') throw new RequestError(403, 'Chỉ quản trị viên được quản lý gợi ý.');
+      return send(res, 200, input.action === 'save-hints' ? await saveHintPolicy(db, input)
+        : readHintPolicy((await db.doc(HINT_PATH).get()).data()));
+    }
+    if (input.action === 'board-preview' || input.action === 'save-board') {
+      if (actor.role === 'student' || (input.action === 'save-board' && actor.role !== 'admin')) {
+        throw new RequestError(403, 'Tài khoản chưa có quyền quản lý Board Game.');
+      }
+      return send(res, 200, input.action === 'save-board' ? await saveBoard(db, input) : readBoard((await db.doc(BOARD_PATH).get()).data()));
+    }
+    if (input.action === 'construction-settings') return send(res, 200, readConstruction((await db.doc(CONSTRUCTION_PATH).get()).data()));
+    if (input.action === 'environment-settings' || input.action === 'save-environment' ||
+      input.action === 'save-shop-item' || input.action === 'save-construction') {
+      if (actor.role !== 'admin') throw new RequestError(403, 'Chỉ quản trị viên được quản lý cấu hình thành phố.');
+      if (input.action === 'save-construction') return send(res, 200, await saveConstruction(db, input));
+      if (input.action === 'save-environment') return send(res, 200, await saveEnvironment(db, input));
+      if (input.action === 'save-shop-item') return send(res, 200, await saveShopItem(db, input));
+      const [env, shop] = await db.getAll(db.doc(ENVIRONMENT_PATH), db.doc(SHOP_PATH));
+      return send(res, 200, { environment: readEnvironment(env.data()), shop: readShop(shop.data()) });
+    }
     if (input.action === 'settings') return send(res, 200, await quizSettings(db, actor));
     if (input.action === 'save-setting') return send(res, 200, await saveQuizSetting(db, actor, input));
     if (actor.role !== 'student') throw new RequestError(403, 'Thao tác chỉ dành cho học sinh.');
@@ -68,9 +101,12 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       case 'start': return send(res, 200, await startQuiz(db, actor.uid, input));
       case 'resume':
       case 'answer':
+      case 'advance':
+      case 'hint':
       case 'submit':
       case 'timeout': return send(res, 200, await accessQuiz(db, actor.uid, input.action, input));
       case 'city': return send(res, 200, await cityAction(db, actor.uid, input));
+      case 'city-history': return send(res, 200, await cityHistory(db, actor.uid));
       default: throw new RequestError(400, 'Thao tác không hợp lệ.');
     }
   } catch (error) {

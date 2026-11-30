@@ -1,3 +1,6 @@
+import type { BuildingJob } from './cityWorld';
+import type { BoardChallenge } from './board';
+
 export type UserRole = 'student' | 'teacher' | 'admin';
 
 /** Hồ sơ tài khoản người dùng lưu trên Firestore (collection: `users/{uid}`) */
@@ -61,8 +64,18 @@ export interface StudentProfile {
   diceTurns: number;
   boardPosition?: number;
   boardMultiplier?: 1 | 2;
+  boardVersion?: number;
+  boardChallenge?: BoardChallenge | null;
   /** Danh sách công trình đã xây trên bản đồ đảo */
   buildings: BuiltStructure[];
+  buildingJobs?: BuildingJob[];
+  learningScore?: number;
+  cityScore?: number;
+  lastEnvironmentUpdateAt?: number;
+  pollutionCursor?: number;
+  litter?: Record<string, number>;
+  plantedTrees?: Record<string, number>;
+  inventory?: Record<string, number>;
   /** Danh sách ID các khu vực bài học đã hoàn thành (>50%) */
   completedZoneIds?: string[];
   /** Danh sách ID bạn học đã thả tim trong ngày (tối đa 3/ngày) */
@@ -84,6 +97,9 @@ export interface Question {
   options: string[];
   correctIndex: number;
   explanation?: string;
+  lessonId?: string;
+  hintLevel1?: string;
+  hintLevel2?: string;
   createdBy: 'system' | 'teacher' | 'admin';
   createdAt: number;
 }
@@ -98,6 +114,8 @@ export interface CreateQuestionInput {
   options: string[];
   correctIndex: number;
   explanation?: string;
+  hintLevel1?: string;
+  hintLevel2?: string;
   createdBy?: 'teacher' | 'admin';
 }
 
@@ -135,6 +153,13 @@ export interface QuizAnswerDetail {
   status?: 'answered' | 'skipped' | 'unanswered';
   firstSelectedIndex?: number | null;
   firstAnswerCorrect?: boolean | null;
+  finalSelectedIndex?: number | null;
+  finalAnswerCorrect?: boolean;
+  answerAttempts?: { selectedIndex: number; correct: boolean; at: number }[];
+  freeHintUsed?: boolean;
+  paidHintUsed?: boolean;
+  hintCost?: number;
+  timeSpentSeconds?: number;
   explanation?: string;
 }
 
@@ -164,6 +189,7 @@ export interface QuizAttempt {
   deadlineAt?: number;
   durationSeconds?: number;
   completionReason?: 'submitted' | 'timeout';
+  questionSource?: 'firebase' | 'builtin';
   examId?: string;
   schemaVersion?: number;
   status?: 'completed';

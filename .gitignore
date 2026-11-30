@@ -19,6 +19,7 @@ out/
 .env.production.local
 *.pem
 serviceAccountKey.json
+/educity-app.json
 firebase-adminsdk-*.json
 
 # Firebase

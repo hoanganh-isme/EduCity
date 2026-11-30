@@ -14,6 +14,7 @@ import {
 import { GAME_RULES } from '../constants/gameConfig';
 import { isFirebaseConfigured } from '../lib/firebase';
 import { StudentProfile } from '../types/game';
+import type { EnvironmentSettings } from '../types/environment';
 
 interface TopHudProps {
   student: StudentProfile;
@@ -22,6 +23,8 @@ interface TopHudProps {
   isTeacherPreview?: boolean;
   onToggleSound: () => void;
   onOpenDiceGame: () => void;
+  onOpenShop: () => void;
+  environment: EnvironmentSettings;
   onOpenLeaderboard: () => void;
   onUpdateIdentity: (name: string, className: string) => Promise<void>;
   onExitToRoleSelect: () => void;
@@ -39,6 +42,8 @@ export const TopHud: React.FC<TopHudProps> = React.memo(
     isTeacherPreview,
     onToggleSound,
     onOpenDiceGame,
+    onOpenShop,
+    environment,
     onOpenLeaderboard,
     onUpdateIdentity,
     onExitToRoleSelect,
@@ -48,7 +53,7 @@ export const TopHud: React.FC<TopHudProps> = React.memo(
     const [draftName, setDraftName] = useState(student.name);
     const [draftClass, setDraftClass] = useState(student.className);
 
-    const isGreenDanger = student.greenIndex < GAME_RULES.GREEN_THRESHOLD;
+    const isGreenDanger = student.greenIndex < environment.warningThreshold;
 
     const handleSaveIdentity = async (e: React.FormEvent) => {
       e.preventDefault();
@@ -176,7 +181,7 @@ export const TopHud: React.FC<TopHudProps> = React.memo(
               }`}
               title={
                 isGreenDanger
-                  ? `Cảnh báo dưới 50%: bị trừ ${GAME_RULES.POLLUTION_PENALTY_COINS} xu sau mỗi bài!`
+                  ? `Cảnh báo Xanh dưới ${environment.warningThreshold}%`
                   : 'Chỉ số môi trường xanh của đảo'
               }
             >
@@ -184,6 +189,11 @@ export const TopHud: React.FC<TopHudProps> = React.memo(
               <span className="text-xs font-extrabold">{student.greenIndex}% Xanh</span>
             </div>
 
+            <button type="button" onClick={onOpenShop} className="rounded-full bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800">Cửa hàng & Túi đồ</button>
+
+            <div className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-extrabold text-indigo-900">
+              Điểm học tập: {student.learningScore ?? 0}
+            </div>
             {/* Điểm Đồ Sộ / Thi đua */}
             <div className="flex items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-3 py-1.5 shadow-2xs">
               <Building2 className="h-4 w-4 text-violet-600" />
