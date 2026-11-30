@@ -135,6 +135,11 @@ export interface QuizAnswerDetail {
 
 /** Lịch sử 1 lượt làm bài của học sinh để giáo viên thống kê và kiểm tra */
 export interface QuizAttempt {
+  /** Optional lesson reference when the attempt belongs to a specific lesson */
+  lessonId?: string;
+  /** IDs of questions presented in this attempt, if recorded. */
+  completedQuestionIds?: string[];
+
   id: string;
   studentId: string;
   studentName: string;
