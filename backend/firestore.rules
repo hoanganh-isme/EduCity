@@ -1,0 +1,24 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // MVP Rules: Cho phép đọc/ghi phục vụ lớp học thử nghiệm nhanh.
+    // Khi lên production chính thức, bổ sung Firebase Auth để kiểm tra request.auth != null
+    // và role == 'teacher' cho thao tác tạo/sửa câu hỏi.
+
+    match /students/{studentId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.name is string
+                            && request.resource.data.className is string
+                            && request.resource.data.coins >= 0
+                            && request.resource.data.energy >= 0
+                            && request.resource.data.greenIndex >= 0
+                            && request.resource.data.greenIndex <= 100;
+    }
+
+    match /questions/{questionId} {
+      allow read: if true;
+      allow create: if request.resource.data.zone in ['lesson', 'synthesis', 'competition']
+                    && request.resource.data.options.size() == 4;
+    }
+  }
+}

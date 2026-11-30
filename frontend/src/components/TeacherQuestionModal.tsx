@@ -1,0 +1,240 @@
+import React, { useState } from 'react';
+import { Pencil, PlusCircle, X } from 'lucide-react';
+import { ISLAND_ZONES } from '../constants/gameConfig';
+import { createQuestion, updateQuestion } from '../services/questionService';
+import { LessonTopic, Question, QuestionDifficulty, QuestionZone } from '../types/game';
+
+interface TeacherQuestionModalProps {
+  initialQuestion?: Question | null;
+  onSaved?: () => void;
+  onClose: () => void;
+}
+
+/** Form dành cho Giáo viên/Admin thêm mới hoặc chỉnh sửa câu hỏi */
+export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.memo(
+  ({ initialQuestion, onSaved, onClose }) => {
+    const isEdit = Boolean(initialQuestion);
+    const [zone, setZone] = useState<QuestionZone>(initialQuestion?.zone ?? 'lesson');
+    const [zoneId, setZoneId] = useState<string>(initialQuestion?.zoneId ?? '');
+    const [lessonTopic, setLessonTopic] = useState<LessonTopic>(
+      initialQuestion?.lessonTopic ?? 'Toán học'
+    );
+    const [difficulty, setDifficulty] = useState<QuestionDifficulty>(
+      initialQuestion?.difficulty ?? 'medium'
+    );
+    const [prompt, setPrompt] = useState(initialQuestion?.prompt ?? '');
+    const [options, setOptions] = useState<string[]>(
+      initialQuestion?.options?.length === 4 ? initialQuestion.options : ['', '', '', '']
+    );
+    const [correctIndex, setCorrectIndex] = useState(initialQuestion?.correctIndex ?? 0);
+    const [explanation, setExplanation] = useState(initialQuestion?.explanation ?? '');
+    const [saving, setSaving] = useState(false);
+    const [feedback, setFeedback] = useState<string | null>(null);
+
+    const handleOptionChange = (idx: number, val: string) => {
+      setOptions((prev) => prev.map((item, i) => (i === idx ? val : item)));
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!prompt.trim() || options.some((o) => !o.trim())) {
+        setFeedback('Vui lòng nhập đầy đủ nội dung câu hỏi và 4 đáp án.');
+        return;
+      }
+
+      setSaving(true);
+      setFeedback(null);
+      try {
+        const payload = {
+          zone,
+          zoneId: zoneId || undefined,
+          lessonTopic: zone === 'lesson' ? lessonTopic : undefined,
+          difficulty,
+          prompt,
+          options,
+          correctIndex,
+          explanation,
+          createdBy: 'teacher' as const,
+        };
+
+        if (isEdit && initialQuestion) {
+          await updateQuestion(initialQuestion.id, payload);
+          setFeedback('Đã cập nhật câu hỏi thành công!');
+        } else {
+          await createQuestion(payload);
+          setFeedback('Đã lưu câu hỏi mới thành công!');
+          setPrompt('');
+          setOptions(['', '', '', '']);
+          setExplanation('');
+        }
+        onSaved?.();
+      } catch (err) {
+        setFeedback(err instanceof Error ? err.message : 'Lỗi khi lưu câu hỏi.');
+      } finally {
+        setSaving(false);
+      }
+    };
+
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+        <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl animate-pop-in">
+          <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              {isEdit ? (
+                <Pencil className="h-5 w-5 text-violet-600" />
+              ) : (
+                <PlusCircle className="h-5 w-5 text-emerald-600" />
+              )}
+              <h3 className="text-base font-extrabold text-slate-900">
+                {isEdit ? 'Chỉnh sửa câu hỏi' : 'Giáo viên: Tạo câu hỏi mới'}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-3.5 text-sm">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block text-xs font-bold text-slate-700">Khu vực</span>
+                <select
+                  value={zone}
+                  onChange={(e) => setZone(e.target.value as QuestionZone)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium"
+                >
+                  <option value="lesson">Khu Bài học</option>
+                  <option value="synthesis">Khu Tổng hợp</option>
+                  <option value="competition">Thi đấu nâng cao</option>
+                </select>
+              </label>
+
+              {zone === 'lesson' && (
+                <label className="block">
+                  <span className="mb-1 block text-xs font-bold text-slate-700">Chủ đề bài học</span>
+                  <select
+                    value={lessonTopic}
+                    onChange={(e) => setLessonTopic(e.target.value as LessonTopic)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium"
+                  >
+                    <option value="Toán học">Toán học</option>
+                    <option value="Khoa học">Khoa học</option>
+                    <option value="Môi trường">Môi trường</option>
+                  </select>
+                </label>
+              )}
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-bold text-slate-700">
+                  Gắn riêng cho công trình (tùy chọn)
+                </span>
+                <select
+                  value={zoneId}
+                  onChange={(e) => setZoneId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium"
+                >
+                  <option value="">Dùng chung theo khu vực / chủ đề</option>
+                  {ISLAND_ZONES.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.shortLabel} ({z.badge})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-bold text-slate-700">Độ khó</span>
+                <select
+                  value={difficulty}
+                  onChange={(e) => setDifficulty(e.target.value as QuestionDifficulty)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium"
+                >
+                  <option value="easy">Dễ</option>
+                  <option value="medium">Trung bình</option>
+                  <option value="hard">Nâng cao</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="block">
+              <span className="mb-1 block text-xs font-bold text-slate-700">Nội dung câu hỏi</span>
+              <textarea
+                rows={2}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="Ví dụ: Nguồn năng lượng nào thân thiện với môi trường?"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
+
+            <div className="space-y-2">
+              <span className="block text-xs font-bold text-slate-700">
+                4 Đáp án (chọn nút tròn cho đáp án đúng)
+              </span>
+              {options.map((opt, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="correctOption"
+                    checked={correctIndex === idx}
+                    onChange={() => setCorrectIndex(idx)}
+                    className="h-4 w-4 accent-emerald-600"
+                  />
+                  <input
+                    type="text"
+                    value={opt}
+                    onChange={(e) => handleOptionChange(idx, e.target.value)}
+                    placeholder={`Đáp án ${String.fromCharCode(65 + idx)}`}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <label className="block">
+              <span className="mb-1 block text-xs font-bold text-slate-700">
+                Giải thích (tùy chọn)
+              </span>
+              <input
+                type="text"
+                value={explanation}
+                onChange={(e) => setExplanation(e.target.value)}
+                placeholder="Hiển thị sau khi học sinh trả lời..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
+
+            {feedback && (
+              <div className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                {feedback}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 cursor-pointer"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+              >
+                {saving ? 'Đang lưu...' : isEdit ? 'Cập nhật câu hỏi' : 'Lưu câu hỏi'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+);
+
+TeacherQuestionModal.displayName = 'TeacherQuestionModal';

@@ -1,0 +1,143 @@
+export type UserRole = 'student' | 'teacher';
+
+/**
+ * Các khu vực học tập trên bản đồ đảo EduCity
+ * - lesson: Khu vực bài học (theo chủ đề)
+ * - synthesis: Khu Tổng hợp kiến thức
+ * - competition: Khu Thi đấu nâng cao
+ */
+export type QuestionZone = 'lesson' | 'synthesis' | 'competition';
+
+export type LessonTopic = 'Toán học' | 'Khoa học' | 'Môi trường' | 'Tổng hợp';
+
+export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
+
+/** Công trình có thể xây trên các ô đất của đảo */
+export interface BuildingCatalogItem {
+  type: string;
+  name: string;
+  icon: string;
+  cost: number;
+  greenBonus: number;
+  scoreBonus: number;
+  description: string;
+}
+
+/** Công trình đã được học sinh xây trên một ô bản đồ */
+export interface BuiltStructure {
+  plotId: string;
+  buildingType: string;
+  name: string;
+  level: number;
+  builtAt: number;
+}
+
+/** Hồ sơ học sinh lưu trên Firestore (collection: `students`) */
+export interface StudentProfile {
+  id: string;
+  name: string;
+  className: string;
+  /** Số xu hiện có (mỗi câu đúng +10 xu) */
+  coins: number;
+  /** Số kim cương dùng để nâng cấp nhanh hoặc nhận thưởng Board Game */
+  diamonds?: number;
+  /** Năng lượng hiện tại (tối đa 10 câu/lượt trải nghiệm; 0 = cần nghỉ ngơi) */
+  energy: number;
+  maxEnergy: number;
+  /** Chỉ số môi trường xanh (0 - 100). Nếu < 50 sẽ bị trừ xu bảo trì môi trường */
+  greenIndex: number;
+  /** Số lượt chơi mini board game xúc xắc */
+  diceTurns: number;
+  /** Danh sách công trình đã xây trên bản đồ đảo */
+  buildings: BuiltStructure[];
+  /** Danh sách ID các khu vực bài học đã hoàn thành (>50%) */
+  completedZoneIds?: string[];
+  /** Danh sách ID bạn học đã thả tim trong ngày (tối đa 3/ngày) */
+  likedStudentIds?: string[];
+  /** Điểm thi đua tổng hợp dùng để xếp hạng */
+  competitionScore: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Dữ liệu câu hỏi lưu trên Firestore (collection: `questions`) */
+export interface Question {
+  id: string;
+  zone: QuestionZone;
+  zoneId?: string;
+  lessonTopic?: LessonTopic;
+  difficulty: QuestionDifficulty;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation?: string;
+  createdBy: 'system' | 'teacher' | 'admin';
+  createdAt: number;
+}
+
+/** Payload tạo câu hỏi mới từ giáo viên/admin */
+export interface CreateQuestionInput {
+  zone: QuestionZone;
+  zoneId?: string;
+  lessonTopic?: LessonTopic;
+  difficulty: QuestionDifficulty;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation?: string;
+  createdBy?: 'teacher' | 'admin';
+}
+
+/** Dữ liệu rút gọn hiển thị trên Bảng xếp hạng */
+export interface LeaderboardEntry {
+  id: string;
+  name: string;
+  className: string;
+  competitionScore: number;
+  coins: number;
+  diamonds: number;
+  greenIndex: number;
+  buildingCount: number;
+}
+
+/** Kết quả sau khi hoàn thành 1 lượt làm bài (tối đa 10 câu) */
+export interface QuizOutcome {
+  totalQuestions: number;
+  correctCount: number;
+  coinsEarned: number;
+  environmentPenaltyCoins: number;
+  diceTurnsEarned: number;
+  energySpent: number;
+  greenDelta: number;
+  scoreEarned: number;
+}
+
+/** Chi tiết từng câu trả lời trong một lượt làm bài */
+export interface QuizAnswerDetail {
+  questionId: string;
+  prompt: string;
+  options: string[];
+  selectedIndex: number;
+  correctIndex: number;
+  isCorrect: boolean;
+}
+
+/** Lịch sử 1 lượt làm bài của học sinh để giáo viên thống kê và kiểm tra */
+export interface QuizAttempt {
+  id: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  zoneId: string;
+  zoneTitle: string;
+  zone: QuestionZone;
+  topic?: LessonTopic;
+  totalQuestions: number;
+  correctCount: number;
+  coinsEarned: number;
+  scoreEarned: number;
+  diceTurnsEarned: number;
+  answers: QuizAnswerDetail[];
+  completedAt: number;
+  isTeacherPreview?: boolean;
+}
