@@ -8,6 +8,7 @@
     "build": "npm --prefix frontend run build",
     "preview": "npm --prefix frontend run preview",
     "typecheck": "npm --prefix frontend run typecheck",
+    "test": "npm --prefix frontend test",
     "seed": "npm --prefix backend run seed"
   }
 }

@@ -1,11 +1,11 @@
-import { addDoc, collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../lib/firebase';
 import { QuizAttempt } from '../types/game';
 
 const ATTEMPTS_COLLECTION = 'quiz_attempts';
 const LOCAL_ATTEMPTS_KEY = 'educity_quiz_attempts_v1';
 
-const DEMO_SEED_ATTEMPTS: QuizAttempt[] = [
+const DEMO_SEED_ATTEMPTS: QuizAttempt[] = import.meta.env.DEV ? [
   {
     id: 'demo-att-1',
     studentId: 'peer-1',
@@ -107,7 +107,7 @@ const DEMO_SEED_ATTEMPTS: QuizAttempt[] = [
       },
     ],
   },
-];
+] : [];
 
 function getLocalAttempts(): QuizAttempt[] {
   try {
@@ -122,45 +122,12 @@ function getLocalAttempts(): QuizAttempt[] {
   }
 }
 
-export async function recordQuizAttempt(
-  attempt: Omit<QuizAttempt, 'id'>
-): Promise<QuizAttempt> {
-  const localItem: QuizAttempt = {
-    id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    ...attempt,
-  };
-
-  if (!isFirebaseConfigured || !db) {
-    const current = getLocalAttempts();
-    localStorage.setItem(LOCAL_ATTEMPTS_KEY, JSON.stringify([localItem, ...current].slice(0, 120)));
-    return localItem;
-  }
-
-  const ref = await addDoc(collection(db, ATTEMPTS_COLLECTION), attempt);
-  const saved: QuizAttempt = { id: ref.id, ...attempt };
-  const current = getLocalAttempts();
-  localStorage.setItem(LOCAL_ATTEMPTS_KEY, JSON.stringify([saved, ...current].slice(0, 120)));
-  return saved;
-}
-
 export async function fetchQuizAttempts(): Promise<QuizAttempt[]> {
   if (!isFirebaseConfigured || !db) {
     return [...getLocalAttempts()].sort((a, b) => b.completedAt - a.completedAt);
   }
 
-  try {
-    const q = query(
-      collection(db, ATTEMPTS_COLLECTION),
-      orderBy('completedAt', 'desc'),
-      limit(100)
-    );
-    const snap = await getDocs(q);
-    if (snap.empty) return getLocalAttempts();
-    return snap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<QuizAttempt, 'id'>),
-    }));
-  } catch {
-    return getLocalAttempts();
-  }
+  const q = query(collection(db, ATTEMPTS_COLLECTION), orderBy('completedAt', 'desc'), limit(100));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ ...(d.data() as Omit<QuizAttempt, 'id'>), id: d.id }));
 }

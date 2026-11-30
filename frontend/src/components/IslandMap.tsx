@@ -38,7 +38,6 @@ interface IslandMapProps {
   completedZoneIds: string[];
   coins: number;
   diamonds: number;
-  energy: number;
   competitionScore: number;
   visitMode?: IslandVisitMode | null;
   onSelectZone: (zone: IslandZoneMeta) => void;
@@ -58,7 +57,6 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
     completedZoneIds,
     coins,
     diamonds,
-    energy,
     competitionScore,
     visitMode,
     onSelectZone,
@@ -389,7 +387,6 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                 {/* 7 Công trình Khu Vực Bài Học */}
                 {ISLAND_ZONES.map((zone) => {
                   const isCompleted = completedSet.has(zone.id);
-                  const isDisabled = energy <= 0;
 
                   return (
                     <button
@@ -425,9 +422,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                           className={`flex items-center justify-center gap-1 whitespace-nowrap text-[9px] font-bold ${
                             isCompleted
                               ? 'text-emerald-700'
-                              : isDisabled
-                                ? 'text-rose-500'
-                                : 'text-violet-600'
+                              : 'text-violet-600'
                           }`}
                         >
                           {isCompleted ? (
@@ -437,8 +432,6 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                             </>
                           ) : visitMode ? (
                             'Đang tham quan'
-                          ) : isDisabled ? (
-                            'Hết năng lượng'
                           ) : (
                             '🎯 Bấm nhận nhiệm vụ'
                           )}

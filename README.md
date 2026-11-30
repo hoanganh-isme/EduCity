@@ -1,5 +1,7 @@
 # EduCity — Web Game Giáo Dục Xây Dựng Thành Phố Đảo Xanh
 
+Hướng dẫn kiểm thử và triển khai thử luồng quiz có đồng hồ của EduCity 2.0 nằm trong [Phase 1](docs/educity-v2-phase-1.md).
+
 Dự án MVP web game giáo dục **EduCity** được thiết kế theo mô hình **monorepo gọn nhẹ**, tối ưu hiệu suất render, dễ hoàn thành trong 4 ngày và triển khai miễn phí trên **Firebase + Vercel** (hoặc **Firebase Hosting**).
 
 ---

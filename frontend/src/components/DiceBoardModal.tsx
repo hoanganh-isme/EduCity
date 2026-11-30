@@ -1,21 +1,17 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Dices, X } from 'lucide-react';
-import { CHANCE_CARDS, DICE_BOARD_TILES, DiceTileKind } from '../constants/gameConfig';
+import { DICE_BOARD_TILES, DiceTileKind } from '../constants/gameConfig';
+import type { BoardRoll } from '../services/cityActions';
 import { playCelebrationSound, playClickSound, playDiceSound } from '../utils/soundEffects';
-
-export interface BoardRewardPayload {
-  coinsDelta?: number;
-  diamondsDelta?: number;
-  extraTurns?: number;
-  greenDelta?: number;
-}
 
 interface DiceBoardModalProps {
   coins: number;
   diamonds: number;
   diceTurns: number;
   onClose: () => void;
-  onApplyBoardReward: (reward: BoardRewardPayload) => Promise<void>;
+  initialPosition: number;
+  initialMultiplier: 1 | 2;
+  onRoll: (requestId: string) => Promise<BoardRoll>;
 }
 
 function getTileStyle(kind: DiceTileKind, isActive: boolean): string {
@@ -127,77 +123,43 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
    * Board Game Săn Tài Nguyên dạng vòng quanh 5x5 (16 ô) giống ảnh mẫu
    */
   export const DiceBoardModal: React.FC<DiceBoardModalProps> = React.memo(
-    ({ coins, diamonds, diceTurns, onClose, onApplyBoardReward }) => {
-      const [position, setPosition] = useState(0);
+    ({ coins, diamonds, diceTurns, onClose, initialPosition, initialMultiplier, onRoll }) => {
+      const [position, setPosition] = useState(initialPosition);
       const [lastRoll, setLastRoll] = useState<number>(5);
       const [hasRolled, setHasRolled] = useState(false);
       const [rolling, setRolling] = useState(false);
-      const [nextMultiplier, setNextMultiplier] = useState<1 | 2>(1);
-      const [message, setMessage] = useState<string>(
+      const [nextMultiplier, setNextMultiplier] = useState(initialMultiplier);
+      const outstanding = useRef<string | null>(null);
+      const busy = useRef(false);
+      const [message, setMessage] = useState(
         'Bấm Tung Xúc Xắc để săn Xu vàng, Kim cương & thẻ Cơ Hội bất ngờ!'
       );
 
       const handleRoll = async () => {
-        if (rolling || diceTurns <= 0) return;
+        if (busy.current || (diceTurns <= 0 && !outstanding.current)) return;
+        busy.current = true;
         setRolling(true);
         playDiceSound();
-
-        const roll = Math.floor(Math.random() * 6) + 1;
-        setHasRolled(true);
-        setLastRoll(roll);
-
-        // Di chuyển từng ô theo chiều kim đồng hồ
-        let currentPos = position;
-        for (let step = 0; step < roll; step += 1) {
-          await new Promise((r) => setTimeout(r, 110));
-          currentPos = (currentPos + 1) % DICE_BOARD_TILES.length;
-          setPosition(currentPos);
-          playClickSound();
-        }
-
-        const landedTile = DICE_BOARD_TILES[currentPos];
-        const mult = nextMultiplier;
+        outstanding.current ??= crypto.randomUUID();
 
         try {
-          if (landedTile.kind === 'challenge') {
-            await onApplyBoardReward({});
-            setNextMultiplier(2);
-            setMessage(
-              `⚡ Tung được ${roll} nút vào Thử Thách! Lượt tung tiếp theo sẽ được x2 phần thưởng!`
-            );
-            playCelebrationSound();
-          } else if (landedTile.kind === 'chance') {
-            const card = CHANCE_CARDS[Math.floor(Math.random() * CHANCE_CARDS.length)];
-            await onApplyBoardReward({
-              coinsDelta: (card.coinsDelta ?? 0) * mult,
-              diamondsDelta: (card.diamondsDelta ?? 0) * mult,
-              extraTurns: card.extraTurns ?? 0,
-              greenDelta: card.greenDelta ?? 0,
-            });
-            setNextMultiplier(1);
-            setMessage(
-              `${mult === 2 ? '⚡[x2] ' : ''}❓ ${card.message}`
-            );
-            playCelebrationSound();
-          } else {
-            const coinsGain = (landedTile.coinsDelta ?? 0) * mult;
-            const diamondsGain = (landedTile.diamondsDelta ?? 0) * mult;
-            await onApplyBoardReward({
-              coinsDelta: coinsGain,
-              diamondsDelta: diamondsGain,
-            });
-            setNextMultiplier(1);
-            const rewardParts: string[] = [];
-            if (coinsGain > 0) rewardParts.push(`+${coinsGain} Xu`);
-            if (diamondsGain > 0) rewardParts.push(`+${diamondsGain} Kim cương`);
-            setMessage(
-              `${mult === 2 ? '⚡[x2] ' : ''}Tung được ${roll} nút tại "${landedTile.title}" (${rewardParts.join(' & ')})!`
-            );
-            if (landedTile.kind === 'treasure') playCelebrationSound();
+          const result = await onRoll(outstanding.current);
+          outstanding.current = null;
+          setHasRolled(true);
+          setLastRoll(result.roll);
+          setPosition(result.start);
+          for (let step = 1; step <= result.roll; step += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 110));
+            setPosition((result.start + step) % DICE_BOARD_TILES.length);
+            playClickSound();
           }
+          setNextMultiplier(result.nextMultiplier);
+          setMessage(result.message);
+          if (result.celebrate) playCelebrationSound();
         } catch (err) {
           setMessage(err instanceof Error ? err.message : 'Không thể tung xúc xắc.');
         } finally {
+          busy.current = false;
           setRolling(false);
         }
       };
@@ -298,7 +260,7 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
 
                   <button
                     type="button"
-                    disabled={rolling || diceTurns <= 0}
+                    disabled={rolling || (diceTurns <= 0 && !outstanding.current)}
                     onClick={handleRoll}
                     className="mt-3 inline-flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-orange-500 via-rose-500 to-pink-500 px-6 py-3 text-sm font-extrabold text-white shadow-md transition hover:brightness-105 disabled:opacity-45 cursor-pointer"
                   >

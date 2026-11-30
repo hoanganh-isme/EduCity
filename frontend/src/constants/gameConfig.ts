@@ -2,7 +2,6 @@ import { BuildingCatalogItem, LessonTopic, QuestionZone } from '../types/game';
 
 /** Hằng số luật chơi cốt lõi của EduCity MVP */
 export const GAME_RULES = {
-  MAX_ENERGY: 10, // Tối đa 10 câu / lượt trải nghiệm
   QUESTIONS_PER_SESSION: 10,
   COINS_PER_CORRECT: 10, // Đúng 1 câu = +10 xu
   GREEN_THRESHOLD: 50, // Chỉ số môi trường < 50 bị trừ xu

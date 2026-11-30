@@ -1,0 +1,82 @@
+import { timingSafeEqual } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { cityAction } from '../server/city';
+import { firebaseAdmin } from '../server/firebaseAdmin';
+import { RequestError } from '../server/quizRules';
+import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz';
+
+async function bodyFrom(req: IncomingMessage & { body?: unknown }): Promise<Record<string, unknown>> {
+  if (Number(req.headers['content-length']) > 8192) throw new RequestError(413, 'Yêu cầu quá lớn.');
+  let raw = req.body;
+  if (raw === undefined) {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      const buffer = Buffer.from(chunk);
+      size += buffer.length;
+      if (size > 8192) throw new RequestError(413, 'Yêu cầu quá lớn.');
+      chunks.push(buffer);
+    }
+    raw = Buffer.concat(chunks).toString('utf8');
+  }
+  if (typeof raw === 'string') {
+    if (Buffer.byteLength(raw) > 8192) throw new RequestError(413, 'Yêu cầu quá lớn.');
+    try { raw = JSON.parse(raw); } catch { throw new RequestError(400, 'Dữ liệu yêu cầu không hợp lệ.'); }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new RequestError(400, 'Dữ liệu yêu cầu không hợp lệ.');
+  return raw as Record<string, unknown>;
+}
+
+function send(res: ServerResponse, status: number, value: unknown) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify(value));
+}
+
+export default async function handler(req: IncomingMessage & { body?: unknown }, res: ServerResponse) {
+  try {
+    if (req.method === 'GET') {
+      const secret = process.env.CRON_SECRET;
+      const provided = Buffer.from(req.headers.authorization ?? '');
+      const expected = Buffer.from(`Bearer ${secret ?? ''}`);
+      if (!secret || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+        throw new RequestError(401, 'Không có quyền chạy tác vụ.');
+      }
+      send(res, 200, await finalizeExpiredQuizzes(firebaseAdmin().db));
+      return;
+    }
+    if (req.method !== 'POST') throw new RequestError(405, 'Phương thức không được hỗ trợ.');
+    const token = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    if (!token) throw new RequestError(401, 'Hãy đăng nhập để tiếp tục.');
+    const { auth, db } = firebaseAdmin();
+    const decoded = await auth.verifyIdToken(token).catch(() => { throw new RequestError(401, 'Phiên đăng nhập không hợp lệ.'); });
+    const user = (await db.doc(`users/${decoded.uid}`).get()).data();
+    if (!user || !['student', 'teacher', 'admin'].includes(user.role)) {
+      throw new RequestError(403, 'Tài khoản chưa được cấp quyền.');
+    }
+    const actor: Actor = {
+      uid: decoded.uid, role: user.role,
+      managedLessonIds: Array.isArray(user.managedLessonIds) ? user.managedLessonIds : [],
+    };
+    const input = await bodyFrom(req);
+    if (input.action === 'settings') return send(res, 200, await quizSettings(db, actor));
+    if (input.action === 'save-setting') return send(res, 200, await saveQuizSetting(db, actor, input));
+    if (actor.role !== 'student') throw new RequestError(403, 'Thao tác chỉ dành cho học sinh.');
+    switch (input.action) {
+      case 'exams': return send(res, 200, await listQuizExams(db, input.lessonId));
+      case 'start': return send(res, 200, await startQuiz(db, actor.uid, input));
+      case 'resume':
+      case 'answer':
+      case 'submit':
+      case 'timeout': return send(res, 200, await accessQuiz(db, actor.uid, input.action, input));
+      case 'city': return send(res, 200, await cityAction(db, actor.uid, input));
+      default: throw new RequestError(400, 'Thao tác không hợp lệ.');
+    }
+  } catch (error) {
+    if (!(error instanceof RequestError)) console.error('Gameplay request failed', error);
+    send(res, error instanceof RequestError ? error.status : 500, {
+      error: error instanceof RequestError ? error.message : 'Máy chủ tạm thời không xử lý được yêu cầu.',
+    });
+  }
+}

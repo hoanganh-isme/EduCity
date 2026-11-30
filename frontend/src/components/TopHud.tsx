@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  BatteryCharging,
   Building2,
   Coins,
   Dices,
@@ -8,7 +7,6 @@ import {
   Leaf,
   LogOut,
   Pencil,
-  Sparkles,
   Trophy,
   Volume2,
   VolumeX,
@@ -23,7 +21,6 @@ interface TopHudProps {
   soundOn: boolean;
   isTeacherPreview?: boolean;
   onToggleSound: () => void;
-  onRestEnergy: () => void;
   onOpenDiceGame: () => void;
   onOpenLeaderboard: () => void;
   onUpdateIdentity: (name: string, className: string) => Promise<void>;
@@ -41,7 +38,6 @@ export const TopHud: React.FC<TopHudProps> = React.memo(
     soundOn,
     isTeacherPreview,
     onToggleSound,
-    onRestEnergy,
     onOpenDiceGame,
     onOpenLeaderboard,
     onUpdateIdentity,
@@ -53,7 +49,6 @@ export const TopHud: React.FC<TopHudProps> = React.memo(
     const [draftClass, setDraftClass] = useState(student.className);
 
     const isGreenDanger = student.greenIndex < GAME_RULES.GREEN_THRESHOLD;
-    const isExhausted = student.energy <= 0;
 
     const handleSaveIdentity = async (e: React.FormEvent) => {
       e.preventDefault();
@@ -170,25 +165,6 @@ export const TopHud: React.FC<TopHudProps> = React.memo(
               <span className="text-sm font-extrabold text-cyan-900">
                 {student.diamonds ?? GAME_RULES.INITIAL_DIAMONDS}
               </span>
-            </div>
-
-            {/* Năng lượng */}
-            <div className="flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1.5 shadow-2xs">
-              <BatteryCharging className={`h-4 w-4 ${isExhausted ? 'text-rose-500' : 'text-sky-500'}`} />
-              <span className={`text-xs font-extrabold ${isExhausted ? 'text-rose-700' : 'text-sky-900'}`}>
-                {student.energy}/{student.maxEnergy} NL
-              </span>
-              {student.energy < student.maxEnergy && (
-                <button
-                  type="button"
-                  onClick={onRestEnergy}
-                  className="ml-0.5 inline-flex items-center gap-0.5 rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-sky-700 cursor-pointer"
-                  title="Nghỉ ngơi hồi đầy năng lượng"
-                >
-                  <Sparkles className="h-2.5 w-2.5" />
-                  Hồi
-                </button>
-              )}
             </div>
 
             {/* Môi trường xanh */}

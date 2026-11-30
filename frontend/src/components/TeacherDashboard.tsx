@@ -21,6 +21,7 @@ import { fetchQuizAttempts } from '../services/attemptService';
 import { deleteQuestion, fetchAllQuestions } from '../services/questionService';
 import { listAllStudents } from '../services/studentService';
 import { Question, QuizAttempt, StudentProfile } from '../types/game';
+import { QuizTimingSettings } from './QuizTimingSettings';
 import { TeacherQuestionModal } from './TeacherQuestionModal';
 
 interface TeacherDashboardProps {
@@ -28,7 +29,7 @@ interface TeacherDashboardProps {
   onExitToRoleSelect: () => void;
 }
 
-type TeacherTab = 'stats' | 'questions' | 'attempts';
+type TeacherTab = 'stats' | 'questions' | 'attempts' | 'settings';
 
 export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   onLaunchStudentPreview,
@@ -39,6 +40,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [questions, setQuestions] = useState<Question[]>([]);
   const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // Bộ lọc ngân hàng câu hỏi
   const [searchTerm, setSearchTerm] = useState('');
@@ -55,6 +57,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
   const loadAllData = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [studentList, questionList, attemptList] = await Promise.all([
         listAllStudents(),
@@ -67,6 +70,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       setSelectedAttempt((prev) =>
         prev ? attemptList.find((a) => a.id === prev.id) ?? attemptList[0] ?? null : attemptList[0] ?? null
       );
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Không tải được dữ liệu.');
     } finally {
       setLoading(false);
     }
@@ -254,10 +259,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <ClipboardList className="h-4 w-4" />
             Dữ liệu làm bài ({attempts.length})
           </button>
+          <button type="button" onClick={() => setActiveTab('settings')}
+            className={`rounded-xl px-4 py-2 text-xs font-extrabold ${activeTab === 'settings' ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+            Cấu hình trò chơi
+          </button>
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6">
+        {loadError && activeTab !== 'settings' && <p role="alert" className="mb-4 text-sm text-rose-800">Không tải được dữ liệu. {loadError}</p>}
+        {activeTab === 'settings' && <QuizTimingSettings />}
         {/* TAB 1: THỐNG KÊ & HỌC SINH */}
         {activeTab === 'stats' && (
           <div className="space-y-6">
@@ -276,7 +287,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
                 <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                  <span>Tổng lượt làm bài</span>
+                  <span>Lượt làm gần đây</span>
                   <ClipboardList className="h-4 w-4 text-violet-600" />
                 </div>
                 <div className="mt-2 text-2xl font-extrabold text-slate-900">
@@ -662,24 +673,20 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                               </span>
                             ) : (
                               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-700">
-                                <XCircle className="h-3 w-3" /> Sai
+                                <XCircle className="h-3 w-3" /> {ans.status === 'skipped' ? 'Bỏ qua' : ans.status === 'unanswered' ? 'Chưa trả lời' : 'Sai'}
                               </span>
                             )}
                           </div>
 
                           <div className="space-y-1 text-xs">
                             <div className="text-slate-700">
-                              <strong>Học sinh chọn:</strong>{' '}
-                              <span
-                                className={
-                                  ans.isCorrect
-                                    ? 'font-bold text-emerald-700'
-                                    : 'font-bold text-rose-700'
-                                }
-                              >
-                                {String.fromCharCode(65 + ans.selectedIndex)}.{' '}
-                                {ans.options[ans.selectedIndex] ?? ''}
-                              </span>
+                              <strong>{ans.status === 'skipped' ? 'Đã bỏ qua' : ans.status === 'unanswered' ? 'Chưa trả lời' : 'Học sinh chọn:'}</strong>{' '}
+                              {ans.selectedIndex != null && <span className={ans.isCorrect ? 'font-bold text-emerald-700' : 'font-bold text-rose-700'}>
+                                {String.fromCharCode(65 + ans.selectedIndex)}. {ans.options[ans.selectedIndex] ?? ''}
+                              </span>}
+                              {ans.status === 'skipped' && ans.firstSelectedIndex != null && (
+                                <span> · Lần đầu chọn: {ans.options[ans.firstSelectedIndex]}</span>
+                              )}
                             </div>
                             {!ans.isCorrect && (
                               <div className="text-emerald-800">
@@ -688,6 +695,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                 {ans.options[ans.correctIndex] ?? ''}
                               </div>
                             )}
+                            {ans.explanation && <p className="text-slate-600">{ans.explanation}</p>}
                           </div>
                         </div>
                       ))}

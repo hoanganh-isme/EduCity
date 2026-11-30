@@ -1,0 +1,31 @@
+import { GAME_RULES } from '../constants/gameConfig';
+import type { QuizOutcome, StudentProfile } from '../types/game';
+
+const clampGreen = (value: number) => Math.max(0, Math.min(100, value));
+
+export function computeQuizOutcome(correctCount: number, totalQuestions: number, greenIndex: number): QuizOutcome {
+  const ratio = totalQuestions ? correctCount / totalQuestions : 0;
+  const greenDelta = ratio >= 0.7 ? 3 : ratio < 0.5 ? -5 : 0;
+  return {
+    totalQuestions,
+    correctCount,
+    coinsEarned: correctCount * GAME_RULES.COINS_PER_CORRECT,
+    environmentPenaltyCoins: clampGreen(greenIndex + greenDelta) < GAME_RULES.GREEN_THRESHOLD
+      ? GAME_RULES.POLLUTION_PENALTY_COINS : 0,
+    greenDelta,
+    diceTurnsEarned: ratio > 0.5 ? GAME_RULES.DICE_TURNS_ON_PASS : 0,
+    scoreEarned: correctCount * 15 + (totalQuestions > 0 && correctCount === totalQuestions ? 25 : 0),
+  };
+}
+
+export function quizStudentPatch(student: StudentProfile, outcome: QuizOutcome, lessonId: string) {
+  const completedZoneIds = student.completedZoneIds ?? [];
+  return {
+    coins: Math.max(0, student.coins + outcome.coinsEarned - outcome.environmentPenaltyCoins),
+    greenIndex: clampGreen(student.greenIndex + outcome.greenDelta),
+    diceTurns: student.diceTurns + outcome.diceTurnsEarned,
+    competitionScore: student.competitionScore + outcome.scoreEarned,
+    completedZoneIds: outcome.diceTurnsEarned > 0 && !completedZoneIds.includes(lessonId)
+      ? [...completedZoneIds, lessonId] : completedZoneIds,
+  };
+}

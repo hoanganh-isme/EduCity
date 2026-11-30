@@ -51,7 +51,8 @@ function getMergedLocalBank(): Question[] {
   const hiddenSet = new Set(getLocalHiddenIds());
   const customMap = new Map(custom.map((q) => [q.id, q]));
 
-  const base = SAMPLE_QUESTIONS.filter((q) => !hiddenSet.has(q.id) && !customMap.has(q.id));
+  const base = (import.meta.env.DEV ? SAMPLE_QUESTIONS : [])
+    .filter((q) => !hiddenSet.has(q.id) && !customMap.has(q.id));
   return [...custom.filter((q) => !hiddenSet.has(q.id)), ...base];
 }
 
@@ -109,11 +110,6 @@ export async function fetchQuestionsByZone(
   const q = query(collection(db, QUESTIONS_COLLECTION), ...constraints);
   const snapshot = await getDocs(q);
 
-  if (snapshot.empty) {
-    const fallback = filterPool(SAMPLE_QUESTIONS, zone, topic, zoneId);
-    return shuffleItems(fallback).slice(0, maxCount);
-  }
-
   const fetched = snapshot.docs.map((d) => ({
     id: d.id,
     ...(d.data() as Omit<Question, 'id'>),
@@ -130,9 +126,6 @@ export async function fetchAllQuestions(): Promise<Question[]> {
 
   const q = query(collection(db, QUESTIONS_COLLECTION), orderBy('createdAt', 'desc'), limit(200));
   const snapshot = await getDocs(q);
-  if (snapshot.empty) {
-    return getMergedLocalBank();
-  }
   return snapshot.docs.map((d) => ({
     id: d.id,
     ...(d.data() as Omit<Question, 'id'>),

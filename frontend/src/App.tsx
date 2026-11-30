@@ -3,35 +3,22 @@ import { Loader2 } from 'lucide-react';
 import { LoginForm } from './components/auth/LoginForm';
 import { RegisterForm } from './components/auth/RegisterForm';
 import { TeacherLoginForm } from './components/auth/TeacherLoginForm';
-import { BoardRewardPayload, DiceBoardModal } from './components/DiceBoardModal';
+import { DiceBoardModal } from './components/DiceBoardModal';
 import { IslandMap } from './components/IslandMap';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { QuizModal } from './components/QuizModal';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { TopHud } from './components/TopHud';
-import { BUILDING_CATALOG, GAME_RULES, IslandZoneMeta } from './constants/gameConfig';
+import { CHANCE_CARDS, GAME_RULES, ISLAND_ZONES, IslandZoneMeta } from './constants/gameConfig';
 import { useAuth } from './contexts/AuthContext';
-import { recordQuizAttempt } from './services/attemptService';
+import { auth } from './lib/firebase';
+import { buildPatch, heartPatch, rollPatch, upgradePatch, type BoardRoll } from './services/cityActions';
+import { runCityAction, timedQuizApi } from './services/gameplayApi';
+import { quizStudentPatch } from './services/quizOutcome';
 import { fetchTopLeaderboard } from './services/leaderboardService';
-import {
-  applyBoardGameReward,
-  applyQuizOutcome,
-  buildDefaultStudent,
-  buildStructureOnPlot,
-  computeQuizOutcome,
-  getOrCreateStudentByUid,
-  getStudentByIdOrDemo,
-  restoreStudentEnergy,
-  sendHeartToClassmate,
-  updateStudentIdentity,
-  upgradeStructureOnPlot,
-} from './services/studentService';
-import {
-  LeaderboardEntry,
-  QuizAnswerDetail,
-  QuizOutcome,
-  StudentProfile,
-} from './types/game';
+import { buildDefaultStudent, getOrCreateStudentByUid, getStudentByIdOrDemo, updateStudentIdentity } from './services/studentService';
+import type { LeaderboardEntry, QuizOutcome, StudentProfile } from './types/game';
+import type { TimedQuiz } from './types/timedQuiz';
 import { setSoundEnabled } from './utils/soundEffects';
 
 export default function App() {
@@ -48,6 +35,8 @@ export default function App() {
   const [soundOn, setSoundOn] = useState(true);
 
   const [activeZone, setActiveZone] = useState<IslandZoneMeta | null>(null);
+  const [quizVisible, setQuizVisible] = useState(false);
+  const [resumedQuiz, setResumedQuiz] = useState<TimedQuiz | null>(null);
   const [showDiceModal, setShowDiceModal] = useState(false);
   const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
   const [visitingTarget, setVisitingTarget] = useState<StudentProfile | null>(null);
@@ -71,6 +60,7 @@ export default function App() {
       setIsTeacherPreview(false);
       setPreviewStudent(null);
       setActiveZone(null);
+      setResumedQuiz(null);
       setShowDiceModal(false);
       setShowLeaderboardModal(false);
       setVisitingTarget(null);
@@ -84,7 +74,23 @@ export default function App() {
     getOrCreateStudentByUid(user.uid, user.displayName)
       .then((profile) => {
         if (active) setStudent(profile);
+        return timedQuizApi.resume();
       })
+      .then((quiz) => {
+        if (!active || !quiz) return;
+        const zone = ISLAND_ZONES.find(({ id }) => id === quiz.lessonId);
+        if (!zone) return;
+        setResumedQuiz(quiz);
+        setActiveZone(zone);
+        setQuizVisible(true);
+        if (quiz.status === 'completed') {
+          getOrCreateStudentByUid(user.uid, user.displayName).then((updated) => {
+            if (active) setStudent(updated);
+          }).catch(console.error);
+          void refreshLeaderboard();
+        }
+      })
+      .catch(console.error)
       .finally(() => {
         if (active) setLoadingStudent(false);
       });
@@ -110,6 +116,7 @@ export default function App() {
     setIsTeacherPreview(false);
     setPreviewStudent(null);
     setActiveZone(null);
+    setResumedQuiz(null);
     setShowDiceModal(false);
     setShowLeaderboardModal(false);
     setVisitingTarget(null);
@@ -130,6 +137,7 @@ export default function App() {
     setIsTeacherPreview(false);
     setPreviewStudent(null);
     setActiveZone(null);
+    setResumedQuiz(null);
     setShowDiceModal(false);
     setShowLeaderboardModal(false);
     setVisitingTarget(null);
@@ -145,208 +153,56 @@ export default function App() {
     [student, isTeacherPreview, refreshLeaderboard]
   );
 
-  const handleRestEnergy = useCallback(async () => {
-    if (!activeStudent) return;
+  const handleQuizFinished = useCallback((outcome: QuizOutcome, lessonId: string) => {
     if (isTeacherPreview) {
-      setPreviewStudent((prev) => (prev ? { ...prev, energy: prev.maxEnergy } : prev));
+      setPreviewStudent((prev) => prev ? { ...prev, ...quizStudentPatch(prev, outcome, lessonId) } : prev);
       return;
     }
-    const updated = await restoreStudentEnergy(activeStudent);
-    setStudent(updated);
-  }, [activeStudent, isTeacherPreview]);
+    if (user?.role === 'student') {
+      getOrCreateStudentByUid(user.uid, user.displayName).then((profile) => {
+        if (auth?.currentUser?.uid === user.uid) setStudent(profile);
+      }).catch(console.error);
+      void refreshLeaderboard();
+    }
+  }, [isTeacherPreview, user, refreshLeaderboard]);
 
-  const handleCompleteQuiz = useCallback(
-    async (
-      correctCount: number,
-      totalQuestions: number,
-      answers: QuizAnswerDetail[]
-    ): Promise<QuizOutcome> => {
-      if (!activeStudent || !activeZone) {
-        throw new Error('Không tìm thấy hồ sơ học sinh hoặc khu vực bài học.');
-      }
+  const handleBuildStructure = useCallback(async (plotId: string, buildingType: string) => {
+    if (!activeStudent) return;
+    if (isTeacherPreview) {
+      setPreviewStudent({ ...activeStudent, ...buildPatch(activeStudent, plotId, buildingType, Date.now()) });
+      return;
+    }
+    const result = await runCityAction({ kind: 'build', plotId, buildingType });
+    setStudent(result.student);
+    void refreshLeaderboard();
+  }, [activeStudent, isTeacherPreview, refreshLeaderboard]);
 
-      if (isTeacherPreview) {
-        const outcome = computeQuizOutcome(
-          correctCount,
-          totalQuestions,
-          activeStudent.greenIndex,
-          activeStudent.energy
-        );
-        const passed = totalQuestions > 0 && correctCount / totalQuestions > 0.5;
-        setPreviewStudent((prev) => {
-          if (!prev) return prev;
-          const prevCompleted = prev.completedZoneIds ?? [];
-          return {
-            ...prev,
-            coins: Math.max(0, prev.coins + outcome.coinsEarned - outcome.environmentPenaltyCoins),
-            greenIndex: Math.max(0, Math.min(100, prev.greenIndex + outcome.greenDelta)),
-            energy: Math.max(0, prev.energy - outcome.energySpent),
-            diceTurns: prev.diceTurns + outcome.diceTurnsEarned,
-            competitionScore: prev.competitionScore + outcome.scoreEarned,
-            completedZoneIds:
-              passed && !prevCompleted.includes(activeZone.id)
-                ? [...prevCompleted, activeZone.id]
-                : prevCompleted,
-          };
-        });
-        return outcome;
-      }
+  const handleUpgradeStructure = useCallback(async (plotId: string, useDiamonds = false) => {
+    if (!activeStudent) return;
+    if (isTeacherPreview) {
+      setPreviewStudent({ ...activeStudent, ...upgradePatch(activeStudent, plotId, useDiamonds) });
+      return;
+    }
+    const expectedLevel = activeStudent.buildings.find((item) => item.plotId === plotId)?.level;
+    if (expectedLevel === undefined) throw new Error('Không tìm thấy công trình.');
+    const result = await runCityAction({ kind: 'upgrade', plotId, useDiamonds, expectedLevel });
+    setStudent(result.student);
+    void refreshLeaderboard();
+  }, [activeStudent, isTeacherPreview, refreshLeaderboard]);
 
-      const { student: updated, outcome } = await applyQuizOutcome(
-        activeStudent,
-        correctCount,
-        totalQuestions,
-        activeZone.id
-      );
-      setStudent(updated);
-
-      await recordQuizAttempt({
-        studentId: updated.id,
-        studentName: updated.name,
-        className: updated.className,
-        zoneId: activeZone.id,
-        zoneTitle: activeZone.title,
-        zone: activeZone.zone,
-        topic: activeZone.topic,
-        totalQuestions: outcome.totalQuestions,
-        correctCount: outcome.correctCount,
-        coinsEarned: outcome.coinsEarned,
-        scoreEarned: outcome.scoreEarned,
-        diceTurnsEarned: outcome.diceTurnsEarned,
-        answers,
-        completedAt: Date.now(),
-      });
-
-      refreshLeaderboard();
-      return outcome;
-    },
-    [activeStudent, activeZone, isTeacherPreview, refreshLeaderboard]
-  );
-
-  const handleBuildStructure = useCallback(
-    async (plotId: string, buildingType: string) => {
-      if (!activeStudent) return;
-      if (isTeacherPreview) {
-        const blueprint = BUILDING_CATALOG.find((b) => b.type === buildingType);
-        if (!blueprint) throw new Error('Công trình không tồn tại.');
-        if (activeStudent.coins < blueprint.cost) {
-          throw new Error(`Bạn cần ${blueprint.cost} xu để xây ${blueprint.name}.`);
-        }
-        setPreviewStudent((prev) =>
-          prev
-            ? {
-                ...prev,
-                coins: prev.coins - blueprint.cost,
-                greenIndex: Math.min(100, prev.greenIndex + blueprint.greenBonus),
-                competitionScore: prev.competitionScore + blueprint.scoreBonus,
-                buildings: [
-                  ...prev.buildings,
-                  {
-                    plotId,
-                    buildingType: blueprint.type,
-                    name: blueprint.name,
-                    level: 1,
-                    builtAt: Date.now(),
-                  },
-                ],
-              }
-            : prev
-        );
-        return;
-      }
-
-      const updated = await buildStructureOnPlot(activeStudent, plotId, buildingType);
-      setStudent(updated);
-      refreshLeaderboard();
-    },
-    [activeStudent, isTeacherPreview, refreshLeaderboard]
-  );
-
-  const handleUpgradeStructure = useCallback(
-    async (plotId: string, useDiamonds = false) => {
-      if (!activeStudent) return;
-      if (isTeacherPreview) {
-        const target = activeStudent.buildings.find((b) => b.plotId === plotId);
-        if (!target) throw new Error('Không tìm thấy công trình.');
-        if (target.level >= GAME_RULES.MAX_BUILDING_LEVEL) {
-          throw new Error(`Công trình đã đạt cấp tối đa Lv.${GAME_RULES.MAX_BUILDING_LEVEL}.`);
-        }
-
-        if (useDiamonds) {
-          const diamondCost = target.level + 1;
-          const currentDiamonds = activeStudent.diamonds ?? GAME_RULES.INITIAL_DIAMONDS;
-          if (currentDiamonds < diamondCost) {
-            throw new Error(`Bạn cần ${diamondCost} Kim cương để nâng cấp.`);
-          }
-          setPreviewStudent((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  diamonds: (prev.diamonds ?? GAME_RULES.INITIAL_DIAMONDS) - diamondCost,
-                  greenIndex: Math.min(100, prev.greenIndex + 10),
-                  competitionScore: prev.competitionScore + 35,
-                  buildings: prev.buildings.map((b) =>
-                    b.plotId === plotId ? { ...b, level: b.level + 1 } : b
-                  ),
-                }
-              : prev
-          );
-          return;
-        }
-
-        const cost = GAME_RULES.UPGRADE_BASE_COST * target.level;
-        if (activeStudent.coins < cost) {
-          throw new Error(`Bạn cần ${cost} xu để nâng cấp.`);
-        }
-        setPreviewStudent((prev) =>
-          prev
-            ? {
-                ...prev,
-                coins: prev.coins - cost,
-                greenIndex: Math.min(100, prev.greenIndex + 10),
-                competitionScore: prev.competitionScore + 35,
-                buildings: prev.buildings.map((b) =>
-                  b.plotId === plotId ? { ...b, level: b.level + 1 } : b
-                ),
-              }
-            : prev
-        );
-        return;
-      }
-
-      const updated = await upgradeStructureOnPlot(activeStudent, plotId, useDiamonds);
-      setStudent(updated);
-      refreshLeaderboard();
-    },
-    [activeStudent, isTeacherPreview, refreshLeaderboard]
-  );
-
-  const handleApplyBoardReward = useCallback(
-    async (reward: BoardRewardPayload) => {
-      if (!activeStudent) return;
-      if (isTeacherPreview) {
-        setPreviewStudent((prev) => {
-          if (!prev || prev.diceTurns <= 0) return prev;
-          return {
-            ...prev,
-            diceTurns: Math.max(0, prev.diceTurns - 1 + (reward.extraTurns ?? 0)),
-            coins: Math.max(0, prev.coins + (reward.coinsDelta ?? 0)),
-            diamonds: Math.max(
-              0,
-              (prev.diamonds ?? GAME_RULES.INITIAL_DIAMONDS) + (reward.diamondsDelta ?? 0)
-            ),
-            greenIndex: Math.max(0, Math.min(100, prev.greenIndex + (reward.greenDelta ?? 0))),
-          };
-        });
-        return;
-      }
-
-      const updated = await applyBoardGameReward(activeStudent, reward);
-      setStudent(updated);
-      refreshLeaderboard();
-    },
-    [activeStudent, isTeacherPreview, refreshLeaderboard]
-  );
+  const handleBoardRoll = useCallback(async (requestId: string): Promise<BoardRoll> => {
+    if (!activeStudent) throw new Error('Không tìm thấy thành phố.');
+    if (isTeacherPreview) {
+      const { result, patch } = rollPatch(activeStudent, Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * CHANCE_CARDS.length));
+      setPreviewStudent({ ...activeStudent, ...patch });
+      return result;
+    }
+    const result = await runCityAction({ kind: 'roll' }, requestId);
+    if (!result.roll) throw new Error('Không tìm thấy kết quả tung xúc xắc.');
+    setStudent(result.student);
+    void refreshLeaderboard();
+    return result.roll;
+  }, [activeStudent, isTeacherPreview, refreshLeaderboard]);
 
   const handleVisitStudent = useCallback(async (studentId: string) => {
     const target = await getStudentByIdOrDemo(studentId);
@@ -358,28 +214,12 @@ export default function App() {
   const handleSendHeart = useCallback(async () => {
     if (!activeStudent || !visitingTarget) return;
     if (isTeacherPreview) {
-      const liked = activeStudent.likedStudentIds ?? [];
-      if (liked.includes(visitingTarget.id)) {
-        throw new Error('Bạn đã thả tim thành phố này rồi!');
-      }
-      if (liked.length >= GAME_RULES.MAX_HEARTS_PER_DAY) {
-        throw new Error(`Bạn đã dùng hết ${GAME_RULES.MAX_HEARTS_PER_DAY} lượt thả tim hôm nay!`);
-      }
-      setPreviewStudent((prev) =>
-        prev
-          ? {
-              ...prev,
-              coins: prev.coins + GAME_RULES.HEART_REWARD_COINS,
-              likedStudentIds: [...(prev.likedStudentIds ?? []), visitingTarget.id],
-            }
-          : prev
-      );
+      setPreviewStudent({ ...activeStudent, ...heartPatch(activeStudent, visitingTarget.id) });
       return;
     }
-
-    const updated = await sendHeartToClassmate(activeStudent, visitingTarget.id);
-    setStudent(updated);
-    refreshLeaderboard();
+    const result = await runCityAction({ kind: 'heart', targetId: visitingTarget.id });
+    setStudent(result.student);
+    void refreshLeaderboard();
   }, [activeStudent, visitingTarget, isTeacherPreview, refreshLeaderboard]);
 
   const myRank = useMemo(() => {
@@ -443,7 +283,6 @@ export default function App() {
         soundOn={soundOn}
         isTeacherPreview={isTeacherPreview}
         onToggleSound={handleToggleSound}
-        onRestEnergy={handleRestEnergy}
         onOpenDiceGame={() => setShowDiceModal(true)}
         onOpenLeaderboard={() => setShowLeaderboardModal(true)}
         onUpdateIdentity={handleUpdateIdentity}
@@ -457,7 +296,6 @@ export default function App() {
         completedZoneIds={activeStudent.completedZoneIds ?? []}
         coins={activeStudent.coins}
         diamonds={activeStudent.diamonds ?? GAME_RULES.INITIAL_DIAMONDS}
-        energy={activeStudent.energy}
         competitionScore={activeStudent.competitionScore}
         visitMode={
           visitingTarget
@@ -471,7 +309,13 @@ export default function App() {
               }
             : null
         }
-        onSelectZone={(zone) => setActiveZone(zone)}
+        onSelectZone={(zone) => {
+          if (!activeZone) {
+            setResumedQuiz(null);
+            setActiveZone(zone);
+          }
+          setQuizVisible(true);
+        }}
         onBuildStructure={handleBuildStructure}
         onUpgradeStructure={handleUpgradeStructure}
         onOpenLeaderboard={() => setShowLeaderboardModal(true)}
@@ -481,10 +325,17 @@ export default function App() {
       {activeZone && (
         <QuizModal
           zoneMeta={activeZone}
-          availableEnergy={activeStudent.energy}
-          isTeacherPreview={isTeacherPreview}
-          onClose={() => setActiveZone(null)}
-          onCompleteQuiz={handleCompleteQuiz}
+          initialQuiz={resumedQuiz}
+          previewGreenIndex={isTeacherPreview ? activeStudent.greenIndex : undefined}
+          visible={quizVisible}
+          onClose={(keepRunning) => {
+            setQuizVisible(false);
+            if (!keepRunning) {
+              setActiveZone(null);
+              setResumedQuiz(null);
+            }
+          }}
+          onFinished={handleQuizFinished}
         />
       )}
 
@@ -494,7 +345,9 @@ export default function App() {
           diamonds={activeStudent.diamonds ?? GAME_RULES.INITIAL_DIAMONDS}
           diceTurns={activeStudent.diceTurns}
           onClose={() => setShowDiceModal(false)}
-          onApplyBoardReward={handleApplyBoardReward}
+          initialPosition={activeStudent.boardPosition ?? 0}
+          initialMultiplier={activeStudent.boardMultiplier ?? 1}
+          onRoll={handleBoardRoll}
         />
       )}
 

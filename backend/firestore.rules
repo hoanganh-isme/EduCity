@@ -31,14 +31,7 @@ service cloud.firestore {
       allow get: if isOwner(uid) || isStaff();
       allow list: if isStaff();
       allow create: if isOwner(uid)
-        && (
-          request.resource.data.role == 'student'
-          || (
-            request.resource.data.role == 'admin'
-            && request.auth.token.email == 'admin@login.educity.app'
-            && !exists(/databases/$(database)/documents/usernames/admin)
-          )
-        )
+        && request.resource.data.role == 'student'
         && request.resource.data.keys().hasOnly([
           'username',
           'displayName',
@@ -63,35 +56,56 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create: if isOwner(studentId)
         && request.resource.data.id == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'id', 'name', 'className', 'coins', 'diamonds', 'greenIndex', 'diceTurns',
+          'buildings', 'completedZoneIds', 'likedStudentIds', 'competitionScore', 'createdAt', 'updatedAt'
+        ])
         && request.resource.data.name is string
         && request.resource.data.className is string
-        && request.resource.data.coins >= 0
-        && request.resource.data.energy >= 0
-        && request.resource.data.greenIndex >= 0
-        && request.resource.data.greenIndex <= 100;
+        && request.resource.data.coins == 50
+        && request.resource.data.diamonds == 5
+        && request.resource.data.greenIndex == 65
+        && request.resource.data.diceTurns == 2
+        && request.resource.data.competitionScore == 0
+        && request.resource.data.buildings == []
+        && request.resource.data.completedZoneIds == []
+        && request.resource.data.likedStudentIds == []
+        && request.resource.data.createdAt is int
+        && request.resource.data.updatedAt is int;
       allow update: if isOwner(studentId)
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.coins >= 0
-        && request.resource.data.energy >= 0
-        && request.resource.data.greenIndex >= 0
-        && request.resource.data.greenIndex <= 100;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'className', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.className is string
+        && request.resource.data.updatedAt is int;
       allow delete: if false;
     }
 
-    // Ngân hàng câu hỏi: người dùng đã đăng nhập được đọc; chỉ teacher/admin được tạo, sửa, xóa
+    // Chỉ staff đọc ngân hàng chứa đáp án. Học sinh lấy bài đã lọc qua API.
     match /questions/{questionId} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow create, update: if isStaff()
         && request.resource.data.zone in ['lesson', 'synthesis', 'competition']
         && request.resource.data.options.size() == 4;
       allow delete: if isStaff();
     }
 
-    // Lịch sử làm bài: học sinh xem/tạo bài làm của chính mình; teacher/admin xem toàn lớp
+    // Lịch sử đã nộp bất biến và chỉ được tạo qua server.
     match /quiz_attempts/{attemptId} {
       allow read: if isStaff() || (isSignedIn() && resource.data.studentId == request.auth.uid);
-      allow create: if isSignedIn() && request.resource.data.studentId == request.auth.uid;
-      allow update, delete: if false;
+      allow write: if false;
+    }
+
+    match /quiz_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+    match /quiz_active/{uid} {
+      allow read, write: if false;
+    }
+    match /game_settings/{key} {
+      allow read, write: if false;
+    }
+    match /city_action_receipts/{receiptId} {
+      allow read, write: if false;
     }
   }
 }

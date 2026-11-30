@@ -53,12 +53,14 @@ export interface StudentProfile {
   /** Số kim cương dùng để nâng cấp nhanh hoặc nhận thưởng Board Game */
   diamonds?: number;
   /** Năng lượng hiện tại (tối đa 10 câu/lượt trải nghiệm; 0 = cần nghỉ ngơi) */
-  energy: number;
-  maxEnergy: number;
+  energy?: number;
+  maxEnergy?: number;
   /** Chỉ số môi trường xanh (0 - 100). Nếu < 50 sẽ bị trừ xu bảo trì môi trường */
   greenIndex: number;
   /** Số lượt chơi mini board game xúc xắc */
   diceTurns: number;
+  boardPosition?: number;
+  boardMultiplier?: 1 | 2;
   /** Danh sách công trình đã xây trên bản đồ đảo */
   buildings: BuiltStructure[];
   /** Danh sách ID các khu vực bài học đã hoàn thành (>50%) */
@@ -118,7 +120,6 @@ export interface QuizOutcome {
   coinsEarned: number;
   environmentPenaltyCoins: number;
   diceTurnsEarned: number;
-  energySpent: number;
   greenDelta: number;
   scoreEarned: number;
 }
@@ -128,9 +129,13 @@ export interface QuizAnswerDetail {
   questionId: string;
   prompt: string;
   options: string[];
-  selectedIndex: number;
+  selectedIndex: number | null;
   correctIndex: number;
   isCorrect: boolean;
+  status?: 'answered' | 'skipped' | 'unanswered';
+  firstSelectedIndex?: number | null;
+  firstAnswerCorrect?: boolean | null;
+  explanation?: string;
 }
 
 /** Lịch sử 1 lượt làm bài của học sinh để giáo viên thống kê và kiểm tra */
@@ -155,5 +160,12 @@ export interface QuizAttempt {
   diceTurnsEarned: number;
   answers: QuizAnswerDetail[];
   completedAt: number;
+  startedAt?: number;
+  deadlineAt?: number;
+  durationSeconds?: number;
+  completionReason?: 'submitted' | 'timeout';
+  examId?: string;
+  schemaVersion?: number;
+  status?: 'completed';
   isTeacherPreview?: boolean;
 }

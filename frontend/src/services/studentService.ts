@@ -1,13 +1,11 @@
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, setDoc, updateDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../lib/firebase';
-import { BUILDING_CATALOG, GAME_RULES } from '../constants/gameConfig';
-import { BuiltStructure, QuizOutcome, StudentProfile } from '../types/game';
+import { GAME_RULES } from '../constants/gameConfig';
+import { StudentProfile } from '../types/game';
 
 const STUDENTS_COLLECTION = 'students';
 const LOCAL_STUDENT_KEY = 'educity_demo_student_v1';
 const LOCAL_DEMO_POOL_KEY = 'educity_demo_leaderboard_v1';
-
-const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 
 /** Tạo hồ sơ học sinh mặc định */
 export function buildDefaultStudent(id: string, name: string, className: string): StudentProfile {
@@ -18,8 +16,6 @@ export function buildDefaultStudent(id: string, name: string, className: string)
     className: className.trim(),
     coins: GAME_RULES.INITIAL_COINS,
     diamonds: GAME_RULES.INITIAL_DIAMONDS,
-    energy: GAME_RULES.MAX_ENERGY,
-    maxEnergy: GAME_RULES.MAX_ENERGY,
     greenIndex: GAME_RULES.INITIAL_GREEN_INDEX,
     diceTurns: 2,
     buildings: [],
@@ -101,18 +97,16 @@ export async function getOrCreateStudentByUid(
     return saveLocalStudent(buildDefaultStudent(uid, displayName, className));
   }
 
-  const ref = doc(db, STUDENTS_COLLECTION, uid);
-  const snap = await getDoc(ref);
-  if (snap.exists()) {
-    const existing = snap.data() as StudentProfile;
-    saveLocalStudent(existing);
-    return existing;
-  }
-
-  const created = buildDefaultStudent(uid, displayName, className);
-  await setDoc(ref, created);
-  saveLocalStudent(created);
-  return created;
+  const firestore = db;
+  const ref = doc(firestore, STUDENTS_COLLECTION, uid);
+  const student = await runTransaction(firestore, async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (snap.exists()) return snap.data() as StudentProfile;
+    const created = buildDefaultStudent(uid, displayName, className);
+    transaction.set(ref, created);
+    return created;
+  });
+  return saveLocalStudent(student);
 }
 
 /** Khởi tạo hoặc cập nhật tên/lớp học sinh */
@@ -164,211 +158,6 @@ export async function persistStudentPatch(
   }
 
   return saveLocalStudent(updated);
-}
-
-/**
- * Tính toán thưởng/phạt sau khi hoàn thành bộ câu hỏi:
- * - Đúng 1 câu = +10 xu
- * - Trả lời trên 50% (hoặc đúng hết) -> nhận 2 lượt xúc xắc; <= 50% -> 0 lượt
- * - Chỉ số môi trường xanh < 50 -> trừ xu bảo trì môi trường
- */
-export function computeQuizOutcome(
-  correctCount: number,
-  totalQuestions: number,
-  currentGreenIndex: number,
-  currentEnergy: number
-): QuizOutcome {
-  const safeTotal = Math.max(1, totalQuestions);
-  const ratio = correctCount / safeTotal;
-
-  const coinsEarned = correctCount * GAME_RULES.COINS_PER_CORRECT;
-  const diceTurnsEarned = ratio > 0.5 ? GAME_RULES.DICE_TURNS_ON_PASS : 0;
-  const greenDelta = ratio >= 0.7 ? 3 : ratio < 0.5 ? -5 : 0;
-  const projectedGreen = clamp(currentGreenIndex + greenDelta, 0, 100);
-  const environmentPenaltyCoins =
-    projectedGreen < GAME_RULES.GREEN_THRESHOLD ? GAME_RULES.POLLUTION_PENALTY_COINS : 0;
-  const energySpent = Math.min(safeTotal, currentEnergy);
-  const scoreEarned = correctCount * 15 + (correctCount === safeTotal ? 25 : 0);
-
-  return {
-    totalQuestions: safeTotal,
-    correctCount,
-    coinsEarned,
-    environmentPenaltyCoins,
-    diceTurnsEarned,
-    energySpent,
-    greenDelta,
-    scoreEarned,
-  };
-}
-
-/** Áp dụng kết quả làm bài vào hồ sơ học sinh */
-export async function applyQuizOutcome(
-  student: StudentProfile,
-  correctCount: number,
-  totalQuestions: number,
-  zoneId?: string
-): Promise<{ student: StudentProfile; outcome: QuizOutcome }> {
-  const outcome = computeQuizOutcome(
-    correctCount,
-    totalQuestions,
-    student.greenIndex,
-    student.energy
-  );
-
-  const nextCoins = Math.max(
-    0,
-    student.coins + outcome.coinsEarned - outcome.environmentPenaltyCoins
-  );
-  const nextGreen = clamp(student.greenIndex + outcome.greenDelta, 0, 100);
-  const nextEnergy = Math.max(0, student.energy - outcome.energySpent);
-
-  const prevCompleted = student.completedZoneIds ?? [];
-  const passed = totalQuestions > 0 && correctCount / totalQuestions > 0.5;
-  const nextCompleted =
-    zoneId && passed && !prevCompleted.includes(zoneId)
-      ? [...prevCompleted, zoneId]
-      : prevCompleted;
-
-  const updated = await persistStudentPatch(student, {
-    coins: nextCoins,
-    greenIndex: nextGreen,
-    energy: nextEnergy,
-    diceTurns: student.diceTurns + outcome.diceTurnsEarned,
-    competitionScore: student.competitionScore + outcome.scoreEarned,
-    completedZoneIds: nextCompleted,
-  });
-
-  return { student: updated, outcome };
-}
-
-/** Xây dựng công trình mới trên một ô bản đồ */
-export async function buildStructureOnPlot(
-  student: StudentProfile,
-  plotId: string,
-  buildingType: string
-): Promise<StudentProfile> {
-  const blueprint = BUILDING_CATALOG.find((item) => item.type === buildingType);
-  if (!blueprint) {
-    throw new Error('Công trình không tồn tại.');
-  }
-  if (student.buildings.some((b) => b.plotId === plotId)) {
-    throw new Error('Ô đất này đã có công trình.');
-  }
-  if (student.coins < blueprint.cost) {
-    throw new Error(`Bạn cần ${blueprint.cost} xu để xây ${blueprint.name}.`);
-  }
-
-  const newBuilding: BuiltStructure = {
-    plotId,
-    buildingType: blueprint.type,
-    name: blueprint.name,
-    level: 1,
-    builtAt: Date.now(),
-  };
-
-  return persistStudentPatch(student, {
-    coins: student.coins - blueprint.cost,
-    greenIndex: clamp(student.greenIndex + blueprint.greenBonus, 0, 100),
-    competitionScore: student.competitionScore + blueprint.scoreBonus,
-    buildings: [...student.buildings, newBuilding],
-  });
-}
-
-/** Nâng cấp công trình đã xây trên đảo (Lv.1 -> Lv.3) bằng Xu hoặc Kim cương */
-export async function upgradeStructureOnPlot(
-  student: StudentProfile,
-  plotId: string,
-  useDiamonds = false
-): Promise<StudentProfile> {
-  const target = student.buildings.find((b) => b.plotId === plotId);
-  if (!target) {
-    throw new Error('Không tìm thấy công trình để nâng cấp.');
-  }
-  if (target.level >= GAME_RULES.MAX_BUILDING_LEVEL) {
-    throw new Error(`Công trình đã đạt cấp tối đa Lv.${GAME_RULES.MAX_BUILDING_LEVEL}.`);
-  }
-
-  const nextBuildings = student.buildings.map((b) =>
-    b.plotId === plotId ? { ...b, level: b.level + 1 } : b
-  );
-
-  if (useDiamonds) {
-    const diamondCost = target.level + 1;
-    const currentDiamonds = student.diamonds ?? GAME_RULES.INITIAL_DIAMONDS;
-    if (currentDiamonds < diamondCost) {
-      throw new Error(`Bạn cần ${diamondCost} Kim cương để nâng cấp nhanh lên Lv.${target.level + 1}.`);
-    }
-    return persistStudentPatch(student, {
-      diamonds: currentDiamonds - diamondCost,
-      greenIndex: clamp(student.greenIndex + 10, 0, 100),
-      competitionScore: student.competitionScore + 35,
-      buildings: nextBuildings,
-    });
-  }
-
-  const upgradeCost = GAME_RULES.UPGRADE_BASE_COST * target.level;
-  if (student.coins < upgradeCost) {
-    throw new Error(`Bạn cần ${upgradeCost} xu để nâng cấp lên Lv.${target.level + 1}.`);
-  }
-
-  return persistStudentPatch(student, {
-    coins: student.coins - upgradeCost,
-    greenIndex: clamp(student.greenIndex + 10, 0, 100),
-    competitionScore: student.competitionScore + 35,
-    buildings: nextBuildings,
-  });
-}
-
-/** Hồi năng lượng khi học sinh nghỉ ngơi (khi cạn 10/10 năng lượng) */
-export async function restoreStudentEnergy(student: StudentProfile): Promise<StudentProfile> {
-  return persistStudentPatch(student, {
-    energy: student.maxEnergy,
-  });
-}
-
-/** Trừ 1 lượt xúc xắc và áp dụng phần thưởng từ Board Game Săn Tài Nguyên */
-export async function applyBoardGameReward(
-  student: StudentProfile,
-  reward: {
-    coinsDelta?: number;
-    diamondsDelta?: number;
-    extraTurns?: number;
-    greenDelta?: number;
-  }
-): Promise<StudentProfile> {
-  if (student.diceTurns <= 0) {
-    throw new Error('Bạn đã hết lượt tung xúc xắc.');
-  }
-
-  const nextTurns = Math.max(0, student.diceTurns - 1 + (reward.extraTurns ?? 0));
-  const currentDiamonds = student.diamonds ?? GAME_RULES.INITIAL_DIAMONDS;
-
-  return persistStudentPatch(student, {
-    diceTurns: nextTurns,
-    coins: Math.max(0, student.coins + (reward.coinsDelta ?? 0)),
-    diamonds: Math.max(0, currentDiamonds + (reward.diamondsDelta ?? 0)),
-    greenIndex: clamp(student.greenIndex + (reward.greenDelta ?? 0), 0, 100),
-  });
-}
-
-/** Thả tim khi thăm thành phố của bạn học (+10 Xu, tối đa 3 lượt thả tim) */
-export async function sendHeartToClassmate(
-  student: StudentProfile,
-  targetStudentId: string
-): Promise<StudentProfile> {
-  const liked = student.likedStudentIds ?? [];
-  if (liked.includes(targetStudentId)) {
-    throw new Error('Bạn đã thả tim thành phố này rồi!');
-  }
-  if (liked.length >= GAME_RULES.MAX_HEARTS_PER_DAY) {
-    throw new Error(`Bạn đã dùng hết ${GAME_RULES.MAX_HEARTS_PER_DAY} lượt thả tim hôm nay!`);
-  }
-
-  return persistStudentPatch(student, {
-    coins: student.coins + GAME_RULES.HEART_REWARD_COINS,
-    likedStudentIds: [...liked, targetStudentId],
-  });
 }
 
 const DEMO_PEER_PROFILES: StudentProfile[] = [

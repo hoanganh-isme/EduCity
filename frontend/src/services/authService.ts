@@ -17,7 +17,6 @@ const USERNAMES_COLLECTION = 'usernames';
 const STUDENTS_COLLECTION = 'students';
 const INTERNAL_EMAIL_DOMAIN = 'login.educity.app';
 const ADMIN_USERNAME = 'admin';
-const ADMIN_FIREBASE_PASSWORD = 'admin@educity';
 
 /** Chuẩn hóa username về chữ thường, loại bỏ khoảng trắng đầu và cuối */
 export function normalizeUsername(username: string): string {
@@ -271,93 +270,19 @@ export async function login(username: string, password: string): Promise<UserPro
   }
 }
 
-/**
- * Đăng nhập dành cho Giáo viên / Quản trị viên.
- * Hỗ trợ tài khoản mặc định `admin` / `admin` (tự khởi tạo trên Firebase Auth & Firestore ở lần đầu).
- */
+/** Đăng nhập tài khoản Giáo viên / Quản trị viên đã được cấp quyền. */
 export async function loginTeacher(username: string, password: string): Promise<UserProfile> {
-  const { auth: firebaseAuth, db: firestore } = requireFirebaseAuth();
-
-  const normalizedUsername = normalizeUsername(username);
-  const usernameErr = validateUsername(normalizedUsername);
+  const { auth: firebaseAuth } = requireFirebaseAuth();
+  const usernameErr = validateUsername(username);
   if (usernameErr) throw new Error(usernameErr);
-
-  if (!password) {
-    throw new Error('Vui lòng nhập mật khẩu.');
-  }
-
-  const isDefaultAdminLogin =
-    normalizedUsername === ADMIN_USERNAME && password === 'admin';
-  const internalEmail = usernameToInternalEmail(normalizedUsername);
-  const authPassword = isDefaultAdminLogin ? ADMIN_FIREBASE_PASSWORD : password;
-
+  if (!password) throw new Error('Vui lòng nhập mật khẩu.');
   try {
-    let credential;
-    try {
-      credential = await signInWithEmailAndPassword(firebaseAuth, internalEmail, authPassword);
-    } catch (signInErr) {
-      const code =
-        typeof signInErr === 'object' && signInErr !== null && 'code' in signInErr
-          ? String((signInErr as { code?: unknown }).code)
-          : '';
-
-      if (
-        isDefaultAdminLogin &&
-        (code === 'auth/user-not-found' || code === 'auth/invalid-credential')
-      ) {
-        credential = await createUserWithEmailAndPassword(
-          firebaseAuth,
-          internalEmail,
-          ADMIN_FIREBASE_PASSWORD
-        );
-        await updateProfile(credential.user, { displayName: 'Quản trị viên' }).catch(() => {});
-      } else {
-        throw signInErr;
-      }
-    }
-
-    const uid = credential.user.uid;
-    let profile = await fetchUserProfile(uid);
-
-    if (!profile && isDefaultAdminLogin) {
-      const usernameRef = doc(firestore, USERNAMES_COLLECTION, ADMIN_USERNAME);
-      const userRef = doc(firestore, USERS_COLLECTION, uid);
-
-      await runTransaction(firestore, async (transaction) => {
-        const usernameDoc = await transaction.get(usernameRef);
-        if (!usernameDoc.exists()) {
-          transaction.set(usernameRef, {
-            uid,
-            createdAt: serverTimestamp(),
-          });
-        }
-
-        transaction.set(userRef, {
-          username: ADMIN_USERNAME,
-          displayName: 'Quản trị viên',
-          phone: '',
-          role: 'admin',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      });
-
-      profile = {
-        uid,
-        username: ADMIN_USERNAME,
-        displayName: 'Quản trị viên',
-        phone: '',
-        role: 'admin',
-      };
-    }
-
+    const { user } = await signInWithEmailAndPassword(firebaseAuth, usernameToInternalEmail(username), password);
+    const profile = await fetchUserProfile(user.uid);
     if (!profile || (profile.role !== 'teacher' && profile.role !== 'admin')) {
       await signOut(firebaseAuth);
-      throw new Error(
-        'Tài khoản này không có quyền Giáo viên/Quản trị viên. Vui lòng đăng nhập ở trang Học sinh.'
-      );
+      throw new Error('Tài khoản này chưa được cấp quyền Giáo viên hoặc Quản trị viên.');
     }
-
     return profile;
   } catch (error) {
     throw new Error(mapFirebaseAuthError(error));

@@ -1,361 +1,278 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, HelpCircle, Loader2, Sparkles, X, XCircle } from 'lucide-react';
-import { GAME_RULES, IslandZoneMeta } from '../constants/gameConfig';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Clock3, Loader2, X } from 'lucide-react';
+import { GAME_RULES, type IslandZoneMeta } from '../constants/gameConfig';
+import { gradeQuiz, setQuizDecision, type SessionQuestion } from '../../server/quizRules';
+import { timedQuizApi } from '../services/gameplayApi';
 import { fetchQuestionsByZone } from '../services/questionService';
-import { Question, QuizAnswerDetail, QuizOutcome } from '../types/game';
-import {
-  playCelebrationSound,
-  playCorrectSound,
-  playWrongSound,
-} from '../utils/soundEffects';
+import { computeQuizOutcome } from '../services/quizOutcome';
+import type { QuizOutcome } from '../types/game';
+import { getQuizSeconds, secondsUntilDeadline, type ActiveQuiz, type TimedQuiz } from '../types/timedQuiz';
+import { playCelebrationSound, playCorrectSound, playWrongSound } from '../utils/soundEffects';
 
 interface QuizModalProps {
   zoneMeta: IslandZoneMeta;
-  availableEnergy: number;
-  isTeacherPreview?: boolean;
-  onClose: () => void;
-  onCompleteQuiz: (
-    correctCount: number,
-    totalQuestions: number,
-    answers: QuizAnswerDetail[]
-  ) => Promise<QuizOutcome>;
+  initialQuiz?: TimedQuiz | null;
+  previewGreenIndex?: number;
+  visible: boolean;
+  onClose: (keepRunning: boolean) => void;
+  onFinished: (outcome: QuizOutcome, lessonId: string) => void;
 }
 
-const CONFETTI_COLORS = ['#F59E0B', '#10B981', '#3B82F6', '#EC4899', '#8B5CF6'];
+const primary = 'rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50';
+const secondary = 'rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50';
 
-/**
- * Modal làm tối đa 10 câu hỏi theo khu vực với hiệu ứng âm thanh, pháo hoa & lưu chi tiết bài làm.
- */
-export const QuizModal: React.FC<QuizModalProps> = React.memo(
-  ({ zoneMeta, availableEnergy, isTeacherPreview, onClose, onCompleteQuiz }) => {
-    const [questions, setQuestions] = useState<Question[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [currentIdx, setCurrentIdx] = useState(0);
-    const [selectedOption, setSelectedOption] = useState<number | null>(null);
-    const [isRevealed, setIsRevealed] = useState(false);
-    const [correctCount, setCorrectCount] = useState(0);
-    const [answers, setAnswers] = useState<QuizAnswerDetail[]>([]);
-    const [showCoinPop, setShowCoinPop] = useState(false);
-    const [submitting, setSubmitting] = useState(false);
-    const [outcome, setOutcome] = useState<QuizOutcome | null>(null);
+function remainingFor(quiz: TimedQuiz | null) {
+  return quiz?.status === 'started' ? secondsUntilDeadline(quiz.deadlineAt, quiz.serverNow) : 0;
+}
 
-    useEffect(() => {
-      let active = true;
-      const maxForSession = Math.min(GAME_RULES.QUESTIONS_PER_SESSION, availableEnergy);
+function nextIndex(quiz: ActiveQuiz) {
+  const next = quiz.decisions.indexOf(null);
+  return next < 0 ? quiz.questions.length : next;
+}
 
-      const load = async () => {
-        if (maxForSession <= 0) {
-          setLoading(false);
-          return;
-        }
-        setLoading(true);
-        try {
-          const data = await fetchQuestionsByZone(
-            zoneMeta.zone,
-            zoneMeta.topic,
-            maxForSession,
-            zoneMeta.id
-          );
-          if (active) setQuestions(data);
-        } finally {
-          if (active) setLoading(false);
-        }
-      };
+function renderTime(seconds: number) {
+  return [Math.floor(seconds / 60), seconds % 60].map((value) => String(value).padStart(2, '0')).join(':');
+}
 
-      load();
-      return () => {
-        active = false;
-      };
-    }, [zoneMeta.zone, zoneMeta.topic, zoneMeta.id, availableEnergy]);
+export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, visible, onClose, onFinished }: QuizModalProps) {
+  const [quiz, setQuiz] = useState<TimedQuiz | null>(initialQuiz);
+  const [index, setIndex] = useState(initialQuiz?.status === 'started' ? nextIndex(initialQuiz) : 0);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [remaining, setRemaining] = useState(remainingFor(initialQuiz));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [exams, setExams] = useState<{ id: string; title: string }[]>([]);
+  const [examId, setExamId] = useState('');
+  const busy = useRef(false);
+  const requestId = useRef<string | null>(null);
+  const previewQuestions = useRef<SessionQuestion[]>([]);
+  const previewAnchor = useRef(0);
+  const timeoutRequested = useRef<string | null>(null);
+  const mounted = useRef(true);
+  const isPreview = previewGreenIndex !== undefined;
+  const beforeStart = quiz === null;
 
-    const currentQuestion = questions[currentIdx];
+  useEffect(() => {
+    if (!beforeStart || isPreview) return;
+    let active = true;
+    timedQuizApi.exams(zoneMeta.id).then((items) => {
+      if (active) setExams(items);
+    }).catch((err) => {
+      if (active) setError(err instanceof Error ? err.message : 'Không tải được danh sách đề.');
+    });
+    return () => { active = false; };
+  }, [beforeStart, isPreview, zoneMeta.id]);
 
-    const handleConfirmAnswer = () => {
-      if (selectedOption === null || !currentQuestion || isRevealed) return;
-      const isCorrect = selectedOption === currentQuestion.correctIndex;
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
-      if (isCorrect) {
-        setCorrectCount((prev) => prev + 1);
-        playCorrectSound();
-        setShowCoinPop(true);
-        setTimeout(() => setShowCoinPop(false), 1300);
-      } else {
-        playWrongSound();
+  useEffect(() => {
+    if (quiz?.status !== 'started') return;
+    const anchor = performance.now();
+    const update = () => setRemaining(secondsUntilDeadline(quiz.deadlineAt, quiz.serverNow + performance.now() - anchor));
+    update();
+    const interval = window.setInterval(update, 250);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [quiz]);
+
+  const run = useCallback(async (operation: () => Promise<TimedQuiz>, keepQuestion?: number) => {
+    if (busy.current) return;
+    busy.current = true;
+    setPending(true);
+    setError('');
+    try {
+      const result = await operation();
+      if (result.status === 'completed' && (!isPreview || mounted.current)) {
+        onFinished(result.outcome, result.lessonId);
+        if (mounted.current && result.outcome.diceTurnsEarned > 0) playCelebrationSound();
       }
+      if (!mounted.current) return;
+      if (result.status === 'started') {
+        if (result.serverNow < result.deadlineAt) timeoutRequested.current = null;
+        setRemaining(remainingFor(result));
+        setIndex(keepQuestion ?? nextIndex(result));
+        if (keepQuestion === undefined) setSelected(null);
+      }
+      setQuiz(result);
+    } catch (err) {
+      if (mounted.current) setError(err instanceof Error ? err.message : 'Không thể lưu lượt làm.');
+    } finally {
+      busy.current = false;
+      if (mounted.current) setPending(false);
+    }
+  }, [onFinished, isPreview]);
 
-      setAnswers((prev) => [
-        ...prev,
-        {
-          questionId: currentQuestion.id,
-          prompt: currentQuestion.prompt,
-          options: currentQuestion.options,
-          selectedIndex: selectedOption,
-          correctIndex: currentQuestion.correctIndex,
-          isCorrect,
-        },
+  function start() {
+    requestId.current ??= crypto.randomUUID();
+    const id = requestId.current;
+    void run(async () => {
+      if (!isPreview) return timedQuizApi.start(zoneMeta.id, id, examId || undefined);
+      const [questions, { timing }] = await Promise.all([
+        fetchQuestionsByZone(zoneMeta.zone, zoneMeta.topic, GAME_RULES.QUESTIONS_PER_SESSION, zoneMeta.id),
+        timedQuizApi.settings(),
       ]);
-      setIsRevealed(true);
-    };
+      if (!questions.length) throw new Error('Chưa có câu hỏi phù hợp trong bài này.');
+      previewQuestions.current = questions;
+      previewAnchor.current = performance.now();
+      const startedAt = Date.now();
+      return {
+        status: 'started', attemptId: id, title: zoneMeta.title, lessonId: zoneMeta.id,
+        startedAt, serverNow: startedAt, deadlineAt: startedAt + getQuizSeconds(timing, zoneMeta.id) * 1000,
+        questions: questions.map(({ id: questionId, prompt, options }) => ({ id: questionId, prompt, options })),
+        decisions: questions.map(() => null),
+      };
+    });
+  }
 
-    const handleNext = async () => {
-      if (!currentQuestion) return;
-      const isLast = currentIdx >= questions.length - 1;
-      if (!isLast) {
-        setCurrentIdx((prev) => prev + 1);
-        setSelectedOption(null);
-        setIsRevealed(false);
-        return;
+  const submit = useCallback((timedOut: boolean) => {
+    if (quiz?.status !== 'started') return;
+    void run(async () => {
+      if (previewGreenIndex === undefined) return timedQuizApi.submit(quiz.attemptId, timedOut);
+      const now = quiz.startedAt + performance.now() - previewAnchor.current;
+      const completedAt = Math.min(now, quiz.deadlineAt);
+      const answers = gradeQuiz(previewQuestions.current, quiz.decisions);
+      return {
+        status: 'completed', attemptId: quiz.attemptId, lessonId: quiz.lessonId, title: quiz.title,
+        completedAt, durationSeconds: Math.floor((completedAt - quiz.startedAt) / 1000),
+        completionReason: now >= quiz.deadlineAt ? 'timeout' : 'submitted',
+        answers, outcome: computeQuizOutcome(answers.filter((item) => item.isCorrect).length, answers.length, previewGreenIndex),
+      };
+    });
+  }, [quiz, run, previewGreenIndex]);
+
+  useEffect(() => {
+    if (quiz?.status !== 'started' || remaining > 0 || pending || timeoutRequested.current === quiz.attemptId) return;
+    timeoutRequested.current = quiz.attemptId;
+    submit(true);
+  }, [quiz, remaining, pending, submit]);
+
+  const question = quiz?.status === 'started' ? quiz.questions[index] : undefined;
+  const decision = quiz?.status === 'started' ? quiz.decisions[index] : undefined;
+
+  function decide(choice: number | null) {
+    if (!question || quiz?.status !== 'started' || remaining <= 0) return;
+    void run(async () => {
+      const result = isPreview
+        ? {
+            ...quiz, serverNow: quiz.startedAt + performance.now() - previewAnchor.current,
+            decisions: setQuizDecision(previewQuestions.current, quiz.decisions, question.id, choice),
+          }
+        : await timedQuizApi.decide(quiz.attemptId, question.id, choice);
+      if (choice !== null && result.status === 'started') {
+        if (result.decisions[index]?.firstAnswerCorrect) playCorrectSound();
+        else playWrongSound();
       }
+      return result;
+    }, choice === null ? undefined : index);
+  }
 
-      setSubmitting(true);
-      try {
-        const result = await onCompleteQuiz(correctCount, questions.length, answers);
-        setOutcome(result);
-        if (result.diceTurnsEarned > 0) {
-          playCelebrationSound();
-        }
-      } finally {
-        setSubmitting(false);
-      }
-    };
+  if (!visible) return null;
 
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
-        <div className="relative w-full max-w-2xl overflow-hidden rounded-3xl bg-white p-6 shadow-2xl animate-pop-in">
-          {/* Hiệu ứng pháo hoa giấy khi đạt phần thưởng xúc xắc */}
-          {outcome && outcome.diceTurnsEarned > 0 && (
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-44 overflow-hidden">
-              {Array.from({ length: 18 }).map((_, i) => (
-                <span
-                  key={i}
-                  style={{
-                    left: `${5 + ((i * 5.2) % 90)}%`,
-                    backgroundColor: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-                    animationDelay: `${(i % 5) * 0.1}s`,
-                  }}
-                  className="absolute top-0 h-2.5 w-2 rounded-xs animate-confetti"
-                />
-              ))}
-            </div>
-          )}
-
-          {/* Header */}
-          <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-block rounded-full bg-gradient-to-r ${zoneMeta.accentClass} px-2.5 py-0.5 text-[11px] font-bold text-white`}
-                >
-                  {zoneMeta.badge}
-                </span>
-                {isTeacherPreview && (
-                  <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[10px] font-extrabold text-violet-700">
-                    Làm thử Giáo viên
-                  </span>
-                )}
-              </div>
-              <h3 className="mt-1 text-lg font-extrabold text-slate-900">{zoneMeta.title}</h3>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 cursor-pointer"
-            >
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+      <section role="dialog" aria-modal="true" aria-labelledby="quiz-title" className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-6">
+        <header className="mb-4 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <div className="text-xs font-bold text-violet-700">{isPreview ? 'Làm thử Giáo viên' : zoneMeta.badge}</div>
+            <h2 id="quiz-title" className="text-lg font-extrabold text-slate-900">{quiz?.title ?? zoneMeta.title}</h2>
+          </div>
+          <div className="flex items-center gap-2">
+            {quiz?.status === 'started' && (
+              <span role="timer" aria-label="Thời gian còn lại" className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-sm font-bold ${remaining <= 60 ? 'bg-rose-100 text-rose-800' : 'bg-sky-100 text-sky-800'}`}>
+                <Clock3 className="h-4 w-4" /> {renderTime(remaining)}
+              </span>
+            )}
+            <button type="button" aria-label="Đóng bài làm" disabled={pending && !quiz}
+              onClick={() => onClose(!isPreview && quiz?.status === 'started')} className="rounded-lg p-1.5 hover:bg-slate-100 disabled:opacity-50">
               <X className="h-5 w-5" />
             </button>
           </div>
-
-          {/* Nội dung */}
-          {availableEnergy <= 0 ? (
-            <div className="py-8 text-center">
-              <p className="text-base font-bold text-rose-700">
-                Bạn đã hết năng lượng (0/{GAME_RULES.MAX_ENERGY})!
-              </p>
-              <p className="mt-1 text-sm text-slate-600">
-                Hãy nhấn nút <strong>Hồi</strong> trên thanh trạng thái phía trên trước khi làm bộ câu
-                hỏi mới.
-              </p>
-              <button
-                type="button"
-                onClick={onClose}
-                className="mt-4 rounded-xl bg-slate-800 px-5 py-2 text-sm font-bold text-white cursor-pointer"
-              >
-                Đóng
+        </header>
+        {error && <p role="alert" className="mb-3 rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-800">{error}</p>}
+        {quiz?.status === 'started' && remaining <= 60 && (
+          <p role="status" className="mb-3 text-sm font-semibold text-rose-700">
+            {remaining > 0 ? 'Còn tối đa 1 phút. Bài sẽ tự nộp khi hết giờ.' : 'Đã hết giờ. Bài làm đang được chốt.'}
+          </p>
+        )}
+        {!quiz ? (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600">Đồng hồ bắt đầu khi bạn vào bài và tiếp tục chạy nếu bạn đóng cửa sổ.</p>
+            {exams.length > 0 && (
+              <label className="block text-sm font-semibold">Bộ câu hỏi
+                <select className="ml-2 rounded-lg border p-2" value={examId} onChange={(event) => setExamId(event.target.value)} disabled={pending}>
+                  <option value="">Câu hỏi theo khu vực</option>
+                  {exams.map((exam) => <option key={exam.id} value={exam.id}>{exam.title}</option>)}
+                </select>
+              </label>
+            )}
+            <button type="button" onClick={start} disabled={pending} className={primary}>{pending ? 'Đang mở bài…' : 'Bắt đầu hoặc tiếp tục'}</button>
+          </div>
+        ) : quiz.status === 'completed' ? (
+          <div className="space-y-3">
+            <h3 className="text-xl font-extrabold text-slate-900">{quiz.completionReason === 'timeout' ? 'Nộp tự động khi hết giờ' : 'Đã nộp bài'} · {quiz.outcome.correctCount}/{quiz.outcome.totalQuestions} câu đúng</h3>
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                ['Xu nhận được', `+${quiz.outcome.coinsEarned}`, 'bg-amber-50 text-amber-900'],
+                ['Lượt xúc xắc', `+${quiz.outcome.diceTurnsEarned}`, 'bg-indigo-50 text-indigo-900'],
+                ['Môi trường xanh', `${quiz.outcome.greenDelta >= 0 ? '+' : ''}${quiz.outcome.greenDelta}%`, 'bg-emerald-50 text-emerald-900'],
+                ['Điểm Đồ Sộ', `+${quiz.outcome.scoreEarned}`, 'bg-violet-50 text-violet-900'],
+              ].map(([label, value, color]) => (
+                <div key={label} className={`rounded-xl px-3 py-2 ${color}`}>
+                  <dt className="text-xs font-medium">{label}</dt>
+                  <dd className="text-lg font-extrabold">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            {quiz.outcome.environmentPenaltyCoins > 0 && <p className="text-sm text-rose-700">Phí môi trường: −{quiz.outcome.environmentPenaltyCoins} xu.</p>}
+            {quiz.answers.map((item, i) => (
+              <details key={item.questionId} className="rounded-xl border border-slate-200 p-3 text-sm">
+                <summary className="cursor-pointer font-bold">Câu {i + 1} · {item.status === 'skipped' ? 'Đã bỏ qua' : item.status === 'unanswered' ? 'Chưa trả lời' : item.isCorrect ? 'Đúng' : 'Sai'}</summary>
+                <p className="mt-2">{item.prompt}</p>
+                {item.firstSelectedIndex != null && <p>Bạn chọn: {item.options[item.firstSelectedIndex]}</p>}
+                <p>Đáp án: {item.options[item.correctIndex]}</p>
+                {item.explanation && <p className="mt-1 text-slate-600">{item.explanation}</p>}
+              </details>
+            ))}
+            <button type="button" className={primary} onClick={() => onClose(false)}>Về bản đồ đảo</button>
+          </div>
+        ) : remaining === 0 || !question ? (
+          <div className="space-y-3">
+            {remaining > 0 && <p className="text-sm text-slate-700">Bạn đã đến cuối bài. Kiểm tra và nộp kết quả.</p>}
+            <button type="button" onClick={() => submit(remaining === 0)} disabled={pending} className={primary}>
+              {pending ? 'Đang lưu kết quả…' : remaining === 0 ? 'Thử nộp lại' : 'Nộp bài'}
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-xs font-bold text-slate-500">Câu {index + 1} / {quiz.questions.length}</p>
+            <p className="font-extrabold text-slate-900">{question.prompt}</p>
+            {question.options.map((option, i) => (
+              <button key={i} type="button" aria-pressed={(decision?.firstSelectedIndex ?? selected) === i}
+                onClick={() => setSelected(i)} disabled={Boolean(decision) || pending}
+                className={`block w-full rounded-xl border p-3 text-left text-sm font-semibold ${(decision?.firstSelectedIndex ?? selected) === i ? 'border-sky-600 bg-sky-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+                {String.fromCharCode(65 + i)}. {option}
               </button>
-            </div>
-          ) : loading ? (
-            <div className="flex flex-col items-center justify-center py-12 text-slate-600">
-              <Loader2 className="h-8 w-8 animate-spin text-sky-600" />
-              <p className="mt-2 text-sm font-medium">Đang tải bộ câu hỏi theo khu vực...</p>
-            </div>
-          ) : outcome ? (
-            /* Màn hình tổng kết sau lượt làm bài */
-            <div className="relative space-y-4 py-2 text-center animate-pop-in">
-              <div className="text-5xl animate-float-slow">
-                {outcome.diceTurnsEarned > 0 ? '🎉' : '📘'}
-              </div>
-              <h4 className="text-xl font-extrabold text-slate-900">
-                Hoàn thành {outcome.correctCount}/{outcome.totalQuestions} câu đúng!
-              </h4>
-
-              <div className="grid grid-cols-2 gap-3 text-left sm:grid-cols-4">
-                <div className="rounded-2xl bg-amber-50 p-3">
-                  <div className="text-[11px] font-medium text-amber-700">Xu nhận được</div>
-                  <div className="text-lg font-extrabold text-amber-900">
-                    +{outcome.coinsEarned}
-                  </div>
-                </div>
-                <div className="rounded-2xl bg-indigo-50 p-3">
-                  <div className="text-[11px] font-medium text-indigo-700">Lượt xúc xắc</div>
-                  <div className="text-lg font-extrabold text-indigo-900">
-                    +{outcome.diceTurnsEarned}
-                  </div>
-                </div>
-                <div className="rounded-2xl bg-emerald-50 p-3">
-                  <div className="text-[11px] font-medium text-emerald-700">Môi trường xanh</div>
-                  <div className="text-lg font-extrabold text-emerald-900">
-                    {outcome.greenDelta >= 0 ? `+${outcome.greenDelta}%` : `${outcome.greenDelta}%`}
-                  </div>
-                </div>
-                <div className="rounded-2xl bg-violet-50 p-3">
-                  <div className="text-[11px] font-medium text-violet-700">Điểm Đồ Sộ</div>
-                  <div className="text-lg font-extrabold text-violet-900">
-                    +{outcome.scoreEarned}
-                  </div>
-                </div>
-              </div>
-
-              {outcome.environmentPenaltyCoins > 0 && (
-                <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
-                  ⚠️ Chỉ số môi trường xanh dưới 50%: bạn bị trừ{' '}
-                  {outcome.environmentPenaltyCoins} xu phí khắc phục ô nhiễm! Hãy xây thêm cây xanh
-                  nhé.
-                </div>
-              )}
-
-              <p className="text-xs text-slate-600">
-                {outcome.diceTurnsEarned > 0
-                  ? 'Tuyệt vời! Bạn đạt trên 50% số câu đúng nên nhận được 2 lượt tung xúc xắc.'
-                  : 'Bạn cần trả lời đúng trên 50% số câu để nhận lượt tung xúc xắc ở lần sau.'}
-              </p>
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl bg-gradient-to-r from-emerald-500 to-sky-600 px-6 py-2.5 text-sm font-extrabold text-white shadow-sm hover:brightness-105 cursor-pointer"
-              >
-                Quay lại bản đồ đảo
-              </button>
-            </div>
-          ) : !currentQuestion ? (
-            <div className="py-8 text-center text-sm text-slate-600">
-              Chưa có câu hỏi nào trong khu vực này. Giáo viên có thể thêm câu hỏi tại Bảng điều
-              khiển Giáo viên!
-            </div>
-          ) : (
-            /* Giao diện trả lời từng câu */
-            <div className="relative">
-              {showCoinPop && (
-                <div className="pointer-events-none absolute -top-2 right-4 z-20 flex items-center gap-1 rounded-full bg-amber-400 px-3 py-1 text-xs font-extrabold text-white shadow-md animate-float-up">
-                  <Sparkles className="h-3.5 w-3.5" /> +10 xu!
-                </div>
-              )}
-
-              <div className="mb-3 flex items-center justify-between text-xs font-semibold text-slate-500">
-                <span>
-                  Câu {currentIdx + 1} / {questions.length}
-                </span>
-                <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-bold text-amber-700">
-                  Đúng hiện tại: {correctCount} câu (+{correctCount * 10} xu)
-                </span>
-              </div>
-
-              <div className="mb-4 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all duration-300"
-                  style={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }}
-                />
-              </div>
-
-              <p className="mb-4 text-base font-extrabold text-slate-900">
-                {currentQuestion.prompt}
-              </p>
-
-              <div className="space-y-2.5">
-                {currentQuestion.options.map((opt, idx) => {
-                  const isSelected = selectedOption === idx;
-                  const isCorrect = idx === currentQuestion.correctIndex;
-
-                  let styleClass =
-                    'border-slate-200 bg-white hover:border-sky-400 hover:bg-sky-50/40';
-                  if (isRevealed) {
-                    if (isCorrect) styleClass = 'border-emerald-500 bg-emerald-50 text-emerald-950';
-                    else if (isSelected) styleClass = 'border-rose-400 bg-rose-50 text-rose-900';
-                  } else if (isSelected) {
-                    styleClass = 'border-sky-600 bg-sky-50 text-sky-950 shadow-2xs';
-                  }
-
-                  return (
-                    <button
-                      key={`${currentQuestion.id}-${idx}`}
-                      type="button"
-                      disabled={isRevealed}
-                      onClick={() => setSelectedOption(idx)}
-                      className={`flex w-full items-center justify-between rounded-2xl border-2 px-4 py-3 text-left text-sm font-semibold transition cursor-pointer ${styleClass}`}
-                    >
-                      <span>
-                        <strong className="mr-2">{String.fromCharCode(65 + idx)}.</strong>
-                        {opt}
-                      </span>
-                      {isRevealed && isCorrect && (
-                        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
-                      )}
-                      {isRevealed && isSelected && !isCorrect && (
-                        <XCircle className="h-5 w-5 shrink-0 text-rose-600" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {isRevealed && currentQuestion.explanation && (
-                <div className="mt-4 flex items-start gap-2 rounded-2xl bg-sky-50 p-3 text-xs text-sky-900 animate-pop-in">
-                  <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
-                  <span>{currentQuestion.explanation}</span>
-                </div>
-              )}
-
-              <div className="mt-5 flex justify-end gap-2">
-                {!isRevealed ? (
-                  <button
-                    type="button"
-                    disabled={selectedOption === null}
-                    onClick={handleConfirmAnswer}
-                    className="rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-45 hover:bg-sky-700 cursor-pointer"
-                  >
-                    Kiểm tra đáp án
+            ))}
+            {decision && <p role="status" className="text-sm font-semibold">{decision.firstAnswerCorrect ? 'Đúng rồi!' : 'Chưa đúng. Bạn có thể bỏ qua câu này.'}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              {!decision?.firstAnswerCorrect && <button type="button" className={secondary} onClick={() => decide(null)} disabled={pending}>Bỏ qua</button>}
+              {decision
+                ? <button type="button" className={primary} disabled={pending} onClick={() => { setIndex(nextIndex(quiz)); setSelected(null); }}>
+                    {index + 1 === quiz.questions.length ? 'Tiếp tục đến nộp bài' : 'Câu tiếp theo'}
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={handleNext}
-                    className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 cursor-pointer"
-                  >
-                    {submitting
-                      ? 'Đang lưu kết quả...'
-                      : currentIdx >= questions.length - 1
-                        ? 'Xem tổng kết'
-                        : 'Câu tiếp theo →'}
-                  </button>
-                )}
-              </div>
+                : <button type="button" className={primary} disabled={selected === null || pending} onClick={() => { if (selected !== null) decide(selected); }}>
+                    {pending ? <Loader2 aria-label="Đang lưu" className="h-5 w-5 animate-spin" /> : 'Xác nhận đáp án'}
+                  </button>}
             </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-);
-
-QuizModal.displayName = 'QuizModal';
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
