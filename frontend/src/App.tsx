@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { LoginForm } from './components/auth/LoginForm';
+import { RegisterForm } from './components/auth/RegisterForm';
+import { TeacherLoginForm } from './components/auth/TeacherLoginForm';
 import { BoardRewardPayload, DiceBoardModal } from './components/DiceBoardModal';
 import { IslandMap } from './components/IslandMap';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { QuizModal } from './components/QuizModal';
-import { StudentOnboardingModal } from './components/StudentOnboardingModal';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { TopHud } from './components/TopHud';
 import { BUILDING_CATALOG, GAME_RULES, IslandZoneMeta } from './constants/gameConfig';
+import { useAuth } from './contexts/AuthContext';
 import { recordQuizAttempt } from './services/attemptService';
 import { fetchTopLeaderboard } from './services/leaderboardService';
 import {
@@ -14,12 +18,9 @@ import {
   applyQuizOutcome,
   buildDefaultStudent,
   buildStructureOnPlot,
-  clearCachedLocalStudent,
   computeQuizOutcome,
-  createOrInitStudent,
-  getCachedLocalStudent,
+  getOrCreateStudentByUid,
   getStudentByIdOrDemo,
-  getStudentProfile,
   restoreStudentEnergy,
   sendHeartToClassmate,
   updateStudentIdentity,
@@ -30,25 +31,15 @@ import {
   QuizAnswerDetail,
   QuizOutcome,
   StudentProfile,
-  UserRole,
 } from './types/game';
 import { setSoundEnabled } from './utils/soundEffects';
 
-const ROLE_STORAGE_KEY = 'educity_active_role_v1';
-
-function getInitialRole(): UserRole | null {
-  try {
-    const raw = localStorage.getItem(ROLE_STORAGE_KEY);
-    if (raw === 'student' || raw === 'teacher') return raw;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 export default function App() {
-  const [role, setRole] = useState<UserRole | null>(() => getInitialRole());
-  const [student, setStudent] = useState<StudentProfile | null>(() => getCachedLocalStudent());
+  const { user, loading: authLoading, logout } = useAuth();
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'teacher-login'>('login');
+
+  const [student, setStudent] = useState<StudentProfile | null>(null);
+  const [loadingStudent, setLoadingStudent] = useState(false);
   const [isTeacherPreview, setIsTeacherPreview] = useState(false);
   const [previewStudent, setPreviewStudent] = useState<StudentProfile | null>(null);
 
@@ -62,6 +53,7 @@ export default function App() {
   const [visitingTarget, setVisitingTarget] = useState<StudentProfile | null>(null);
 
   const activeStudent = isTeacherPreview ? previewStudent : student;
+  const isStaff = user?.role === 'teacher' || user?.role === 'admin';
 
   const refreshLeaderboard = useCallback(async () => {
     setLoadingBoard(true);
@@ -74,18 +66,34 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (role !== 'student' || !student) return;
-    let active = true;
+    if (!user) {
+      setStudent(null);
+      setIsTeacherPreview(false);
+      setPreviewStudent(null);
+      setActiveZone(null);
+      setShowDiceModal(false);
+      setShowLeaderboardModal(false);
+      setVisitingTarget(null);
+      return;
+    }
 
-    getStudentProfile(student.id).then((remote) => {
-      if (active && remote) setStudent(remote);
-    });
+    if (user.role !== 'student') return;
+
+    let active = true;
+    setLoadingStudent(true);
+    getOrCreateStudentByUid(user.uid, user.displayName)
+      .then((profile) => {
+        if (active) setStudent(profile);
+      })
+      .finally(() => {
+        if (active) setLoadingStudent(false);
+      });
     refreshLeaderboard();
 
     return () => {
       active = false;
     };
-  }, [role, student?.id, refreshLeaderboard]);
+  }, [user, refreshLeaderboard]);
 
   const handleToggleSound = useCallback(() => {
     setSoundOn((prev) => {
@@ -95,28 +103,9 @@ export default function App() {
     });
   }, []);
 
-  const handleSelectStudentRole = useCallback(
-    async (name: string, className: string) => {
-      const profile = await createOrInitStudent(name, className);
-      localStorage.setItem(ROLE_STORAGE_KEY, 'student');
-      setRole('student');
-      setIsTeacherPreview(false);
-      setStudent(profile);
-      await refreshLeaderboard();
-    },
-    [refreshLeaderboard]
-  );
-
-  const handleSelectTeacherRole = useCallback(() => {
-    localStorage.setItem(ROLE_STORAGE_KEY, 'teacher');
-    setRole('teacher');
-    setIsTeacherPreview(false);
-  }, []);
-
-  const handleExitToRoleSelect = useCallback(() => {
-    localStorage.removeItem(ROLE_STORAGE_KEY);
-    clearCachedLocalStudent();
-    setRole(null);
+  const handleLogout = useCallback(async () => {
+    await logout();
+    setAuthMode('login');
     setStudent(null);
     setIsTeacherPreview(false);
     setPreviewStudent(null);
@@ -124,7 +113,7 @@ export default function App() {
     setShowDiceModal(false);
     setShowLeaderboardModal(false);
     setVisitingTarget(null);
-  }, []);
+  }, [logout]);
 
   const handleLaunchStudentPreview = useCallback(() => {
     const demo = buildDefaultStudent('teacher-preview', 'Giáo viên (Làm thử)', 'Preview');
@@ -399,31 +388,53 @@ export default function App() {
     return idx >= 0 ? idx + 1 : leaderboard.length + 1;
   }, [activeStudent, leaderboard]);
 
-  // 1. Màn hình chọn vai trò (nếu chưa chọn hoặc học sinh chưa có hồ sơ)
-  if (!role || (role === 'student' && !student && !isTeacherPreview)) {
+  // 1. Đang kiểm tra phiên đăng nhập Firebase Auth
+  if (authLoading) {
     return (
-      <StudentOnboardingModal
-        onSelectStudent={handleSelectStudentRole}
-        onSelectTeacher={handleSelectTeacherRole}
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-[#8c68bd] via-[#9c78cc] to-[#7451a8] text-white">
+        <Loader2 className="h-9 w-9 animate-spin" />
+        <p className="mt-3 text-sm font-bold">Đang khôi phục phiên đăng nhập EduCity...</p>
+      </div>
+    );
+  }
+
+  // 2. Chưa đăng nhập -> Hiển thị màn hình Đăng nhập / Đăng ký / Đăng nhập Giáo viên
+  if (!user) {
+    if (authMode === 'register') {
+      return <RegisterForm onSwitchToLogin={() => setAuthMode('login')} />;
+    }
+    if (authMode === 'teacher-login') {
+      return <TeacherLoginForm onBackToStudentLogin={() => setAuthMode('login')} />;
+    }
+    return (
+      <LoginForm
+        onSwitchToRegister={() => setAuthMode('register')}
+        onSwitchToTeacherLogin={() => setAuthMode('teacher-login')}
       />
     );
   }
 
-  // 2. Màn hình Giáo viên riêng biệt
-  if (role === 'teacher' && !isTeacherPreview) {
+  // 3. Màn hình Giáo viên / Quản trị viên
+  if (isStaff && !isTeacherPreview) {
     return (
       <TeacherDashboard
         onLaunchStudentPreview={handleLaunchStudentPreview}
-        onExitToRoleSelect={handleExitToRoleSelect}
+        onExitToRoleSelect={handleLogout}
       />
     );
   }
 
-  if (!activeStudent) {
-    return null;
+  // 4. Đang tải hồ sơ học sinh theo UID
+  if (loadingStudent || !activeStudent) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-[#8c68bd] via-[#9c78cc] to-[#7451a8] text-white">
+        <Loader2 className="h-9 w-9 animate-spin" />
+        <p className="mt-3 text-sm font-bold">Đang tải Thành phố Đảo Xanh của {user.displayName}...</p>
+      </div>
+    );
   }
 
-  // 3. Màn hình Học sinh (hoặc Chế độ Giáo viên làm thử như Học sinh)
+  // 5. Màn hình Học sinh (hoặc Chế độ Giáo viên làm thử như Học sinh)
   return (
     <div className="min-h-screen bg-[#9c79c8] text-slate-800">
       <TopHud
@@ -436,7 +447,7 @@ export default function App() {
         onOpenDiceGame={() => setShowDiceModal(true)}
         onOpenLeaderboard={() => setShowLeaderboardModal(true)}
         onUpdateIdentity={handleUpdateIdentity}
-        onExitToRoleSelect={handleExitToRoleSelect}
+        onExitToRoleSelect={handleLogout}
         onReturnToTeacher={handleReturnToTeacher}
       />
 

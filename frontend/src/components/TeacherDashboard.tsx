@@ -209,7 +209,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Đổi vai trò
+              Đăng xuất
             </button>
           </div>
         </div>

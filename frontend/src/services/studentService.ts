@@ -89,6 +89,32 @@ export async function updateStudentIdentity(
   });
 }
 
+/** Lấy hoặc tạo duy nhất 1 hồ sơ học sinh theo Firebase UID */
+export async function getOrCreateStudentByUid(
+  uid: string,
+  displayName: string,
+  className: string = '5A1'
+): Promise<StudentProfile> {
+  if (!isFirebaseConfigured || !db) {
+    const existing = getCachedLocalStudent();
+    if (existing && existing.id === uid) return existing;
+    return saveLocalStudent(buildDefaultStudent(uid, displayName, className));
+  }
+
+  const ref = doc(db, STUDENTS_COLLECTION, uid);
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    const existing = snap.data() as StudentProfile;
+    saveLocalStudent(existing);
+    return existing;
+  }
+
+  const created = buildDefaultStudent(uid, displayName, className);
+  await setDoc(ref, created);
+  saveLocalStudent(created);
+  return created;
+}
+
 /** Khởi tạo hoặc cập nhật tên/lớp học sinh */
 export async function createOrInitStudent(name: string, className: string): Promise<StudentProfile> {
   const slug = `${name}-${className}`

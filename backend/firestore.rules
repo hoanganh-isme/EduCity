@@ -1,24 +1,97 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // MVP Rules: Cho phép đọc/ghi phục vụ lớp học thử nghiệm nhanh.
-    // Khi lên production chính thức, bổ sung Firebase Auth để kiểm tra request.auth != null
-    // và role == 'teacher' cho thao tác tạo/sửa câu hỏi.
-
-    match /students/{studentId} {
-      allow read: if true;
-      allow create, update: if request.resource.data.name is string
-                            && request.resource.data.className is string
-                            && request.resource.data.coins >= 0
-                            && request.resource.data.energy >= 0
-                            && request.resource.data.greenIndex >= 0
-                            && request.resource.data.greenIndex <= 100;
+    function isSignedIn() {
+      return request.auth != null;
     }
 
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isStaff() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['teacher', 'admin'];
+    }
+
+    // Kiểm tra username duy nhất (cho phép get từng document để kiểm tra trùng, cấm list toàn bộ)
+    match /usernames/{username} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && !exists(/databases/$(database)/documents/usernames/$(username))
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt']);
+      allow update, delete: if false;
+    }
+
+    // Hồ sơ người dùng theo UID
+    match /users/{uid} {
+      allow get: if isOwner(uid) || isStaff();
+      allow list: if isStaff();
+      allow create: if isOwner(uid)
+        && (
+          request.resource.data.role == 'student'
+          || (
+            request.resource.data.role == 'admin'
+            && request.auth.token.email == 'admin@login.educity.app'
+            && !exists(/databases/$(database)/documents/usernames/admin)
+          )
+        )
+        && request.resource.data.keys().hasOnly([
+          'username',
+          'displayName',
+          'phone',
+          'role',
+          'createdAt',
+          'updatedAt'
+        ]);
+      allow update: if isOwner(uid)
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName',
+          'phone',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Hồ sơ học sinh (đọc được khi đã đăng nhập để hiển thị Bảng xếp hạng & Thăm đảo bạn học)
+    match /students/{studentId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(studentId)
+        && request.resource.data.id == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.className is string
+        && request.resource.data.coins >= 0
+        && request.resource.data.energy >= 0
+        && request.resource.data.greenIndex >= 0
+        && request.resource.data.greenIndex <= 100;
+      allow update: if isOwner(studentId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.coins >= 0
+        && request.resource.data.energy >= 0
+        && request.resource.data.greenIndex >= 0
+        && request.resource.data.greenIndex <= 100;
+      allow delete: if false;
+    }
+
+    // Ngân hàng câu hỏi: người dùng đã đăng nhập được đọc; chỉ teacher/admin được tạo, sửa, xóa
     match /questions/{questionId} {
-      allow read: if true;
-      allow create: if request.resource.data.zone in ['lesson', 'synthesis', 'competition']
-                    && request.resource.data.options.size() == 4;
+      allow read: if isSignedIn();
+      allow create, update: if isStaff()
+        && request.resource.data.zone in ['lesson', 'synthesis', 'competition']
+        && request.resource.data.options.size() == 4;
+      allow delete: if isStaff();
+    }
+
+    // Lịch sử làm bài: học sinh xem/tạo bài làm của chính mình; teacher/admin xem toàn lớp
+    match /quiz_attempts/{attemptId} {
+      allow read: if isStaff() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.studentId == request.auth.uid;
+      allow update, delete: if false;
     }
   }
 }

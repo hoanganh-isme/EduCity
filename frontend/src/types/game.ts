@@ -1,4 +1,15 @@
-export type UserRole = 'student' | 'teacher';
+export type UserRole = 'student' | 'teacher' | 'admin';
+
+/** Hồ sơ tài khoản người dùng lưu trên Firestore (collection: `users/{uid}`) */
+export interface UserProfile {
+  uid: string;
+  username: string;
+  displayName: string;
+  phone: string;
+  role: UserRole;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
 
 /**
  * Các khu vực học tập trên bản đồ đảo EduCity

@@ -257,10 +257,10 @@ export const TopHud: React.FC<TopHudProps> = React.memo(
                 type="button"
                 onClick={onExitToRoleSelect}
                 className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                title="Đổi vai trò Học sinh / Giáo viên"
+                title="Đăng xuất tài khoản"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Đổi vai trò
+                Đăng xuất
               </button>
             )}
           </div>
