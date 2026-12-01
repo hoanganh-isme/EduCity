@@ -1,5 +1,5 @@
-import type { Question, QuizAnswerDetail } from '../src/types/game';
-import type { HintOffer, HintPolicy, QuizDecision } from '../src/types/timedQuiz';
+import type { Question, QuizAnswerDetail } from '../src/types/game.js';
+import type { HintOffer, HintPolicy, QuizDecision } from '../src/types/timedQuiz.js';
 
 export type SessionQuestion = Pick<Question, 'id' | 'prompt' | 'options' | 'correctIndex' | 'explanation' | 'hintLevel1' | 'hintLevel2'>;
 

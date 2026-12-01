@@ -31,6 +31,14 @@ Sau khi chạy `npm run dev`, tạo dữ liệu thử trong Emulator. Từ Phase
 
 Bộ kiểm thử trình duyệt dùng Chrome đã cài trên máy. Đặt `EDUCITY_CHROME_PATH` nếu đường dẫn khác với đường dẫn mặc định của Chrome trên Windows.
 
+## Kiểm thử Function đã đóng gói
+
+`npm.cmd run build` kiểm tra import của API theo Node ESM trước khi build giao diện. Để kiểm thử artifact, dùng Node.js 26 và trỏ `test:artifact` tới file `api/gameplay.js` đã biên dịch bên trong gói Vercel Function. Đường dẫn bên trong gói có thể bắt đầu bằng `frontend/`, tùy cách đặt Root Directory. Trình chạy nạp JavaScript bằng Node thuần và chạy bộ kiểm thử HTTP đã xác thực với Auth và Firestore Emulator.
+
+```powershell
+npm.cmd exec --yes --package=firebase-tools@13.35.1 -- firebase emulators:exec --project demo-educity --only auth,firestore 'npm.cmd --prefix frontend run test:artifact -- "C:/path/to/gameplay.func/frontend/api/gameplay.js"'
+```
+
 ## Vercel Preview
 
 - Dùng `frontend` làm Root Directory, Vite preset và output `dist`. Khai báo các biến Firebase Web SDK cho một Firebase project thử nghiệm tách biệt. Trong scope Preview, đặt `VITE_EDUCITY_PREVIEW_FIREBASE_PROJECT_ID` bằng ID của project thử nghiệm. Kiểm tra Vercel có cung cấp biến hệ thống `VERCEL_ENV`.

@@ -1,7 +1,7 @@
 import { FieldPath, type Firestore } from 'firebase-admin/firestore';
-import { summarizeQuestions, type ReportCursor, type ReportFilter } from '../src/services/questionReport';
-import type { QuizAttempt } from '../src/types/game';
-import { documentId, RequestError } from './quizRules';
+import { summarizeQuestions, type ReportCursor, type ReportFilter } from '../src/services/questionReport.js';
+import type { QuizAttempt } from '../src/types/game.js';
+import { documentId, RequestError } from './quizRules.js';
 
 const pageSize = 50;
 

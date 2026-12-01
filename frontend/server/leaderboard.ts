@@ -1,6 +1,6 @@
 import { FieldPath, type Firestore } from 'firebase-admin/firestore';
-import type { LeaderboardEntry, StudentProfile, VisitCity } from '../src/types/game';
-import { documentId, RequestError } from './quizRules';
+import type { LeaderboardEntry, StudentProfile, VisitCity } from '../src/types/game.js';
+import { documentId, RequestError } from './quizRules.js';
 
 function publicIdentity(id: string, student: Partial<StudentProfile>) {
   return {

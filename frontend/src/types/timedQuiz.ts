@@ -1,4 +1,4 @@
-import type { QuizAnswerDetail, QuizOutcome } from './game';
+import type { QuizAnswerDetail, QuizOutcome } from './game.js';
 
 export const DEFAULT_QUIZ_SECONDS = 600;
 export const MIN_QUIZ_SECONDS = 10;

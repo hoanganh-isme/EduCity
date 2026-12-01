@@ -1,4 +1,4 @@
-import type { QuizAttempt } from '../types/game';
+import type { QuizAttempt } from '../types/game.js';
 
 export interface QuestionPerformance {
   key: string;

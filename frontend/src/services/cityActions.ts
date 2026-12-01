@@ -1,5 +1,5 @@
-import { GAME_RULES } from '../constants/gameConfig';
-import type { StudentProfile } from '../types/game';
+import { GAME_RULES } from '../constants/gameConfig.js';
+import type { StudentProfile } from '../types/game.js';
 
 const vnDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' });
 

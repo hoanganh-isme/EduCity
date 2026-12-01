@@ -1,15 +1,15 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import { heartPatch, settleDailyHearts } from '../src/services/cityActions';
-import { answerBoard, rollBoard } from '../src/services/boardPlay';
-import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction';
-import { buyShopItem, settleEnvironment, useShopItem, walletChanges } from '../src/services/environment';
-import type { StudentProfile } from '../src/types/game';
-import type { CityHistoryEntry } from '../src/types/environment';
-import type { BoardRoll, ChallengeSetting } from '../src/types/board';
-import { BOARD_PATH, readBoard } from './boardSettings';
-import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop } from './citySettings';
-import { documentId, RequestError } from './quizRules';
+import { heartPatch, settleDailyHearts } from '../src/services/cityActions.js';
+import { answerBoard, rollBoard } from '../src/services/boardPlay.js';
+import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction.js';
+import { buyShopItem, settleEnvironment, useShopItem, walletChanges } from '../src/services/environment.js';
+import type { StudentProfile } from '../src/types/game.js';
+import type { CityHistoryEntry } from '../src/types/environment.js';
+import type { BoardRoll, ChallengeSetting } from '../src/types/board.js';
+import { BOARD_PATH, readBoard } from './boardSettings.js';
+import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop } from './citySettings.js';
+import { documentId, RequestError } from './quizRules.js';
 
 export async function cityAction(db: Firestore, uid: string, input: Record<string, unknown>) {
   const { kind } = input;

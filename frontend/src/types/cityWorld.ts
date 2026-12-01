@@ -1,4 +1,4 @@
-import { BUILDING_CATALOG, GAME_RULES } from '../constants/gameConfig';
+import { BUILDING_CATALOG, GAME_RULES } from '../constants/gameConfig.js';
 
 export type Currency = 'coins' | 'diamonds';
 

@@ -1,14 +1,14 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { cityAction, cityHistory } from '../server/city';
-import { BOARD_PATH, readBoard, saveBoard } from '../server/boardSettings';
-import { HINT_PATH, readHintPolicy, saveHintPolicy } from '../server/hintSettings';
-import { questionAnalytics } from '../server/questionAnalytics';
-import { leaderboard, visitCity } from '../server/leaderboard';
-import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop, saveConstruction, saveEnvironment, saveShopItem } from '../server/citySettings';
-import { firebaseAdmin, FirebaseAdminConfigurationError } from '../server/firebaseAdmin';
-import { RequestError } from '../server/quizRules';
-import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, previewQuizQuestions, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz';
+import { cityAction, cityHistory } from '../server/city.js';
+import { BOARD_PATH, readBoard, saveBoard } from '../server/boardSettings.js';
+import { HINT_PATH, readHintPolicy, saveHintPolicy } from '../server/hintSettings.js';
+import { questionAnalytics } from '../server/questionAnalytics.js';
+import { leaderboard, visitCity } from '../server/leaderboard.js';
+import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop, saveConstruction, saveEnvironment, saveShopItem } from '../server/citySettings.js';
+import { firebaseAdmin, FirebaseAdminConfigurationError } from '../server/firebaseAdmin.js';
+import { RequestError } from '../server/quizRules.js';
+import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, previewQuizQuestions, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz.js';
 
 async function bodyFrom(req: IncomingMessage & { body?: unknown }): Promise<Record<string, unknown>> {
   if (Number(req.headers['content-length']) > 8192) throw new RequestError(413, 'Yêu cầu quá lớn.');

@@ -11,6 +11,8 @@ import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
 const projectId = 'demo-educity';
 assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
 assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
+const artifactUrl = process.env.EDUCITY_GAMEPLAY_TEST_URL;
+if (artifactUrl) assert.match(artifactUrl, /^http:\/\/127\.0\.0\.1:\d+\/api\/gameplay$/);
 process.env.FIREBASE_PROJECT_ID = projectId;
 process.env.CRON_SECRET = 'test-only-cron-secret';
 const { db } = firebaseAdmin();
@@ -71,6 +73,10 @@ before(async () => {
   }
   bank.set(db.doc('exams/exam-1'), { lessonId: zone, isActive: true, title: 'Đề thử nghiệm', questionIds: ['qa', 'qb', 'qc'] });
   await bank.commit();
+  if (artifactUrl) {
+    url = artifactUrl;
+    return;
+  }
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
@@ -215,7 +221,7 @@ test('Firestore client permissions preserve registration and protect results, an
   await assertFails(getDoc(doc(owner, 'quiz_sessions', attempt.id)));
 });
 
-test('existing build and board actions commit a retry only once', async () => {
+test('build, upgrade and board actions commit a retry only once', async () => {
   const command = { action: 'city', kind: 'build', plotId: 'plot-1', buildingType: 'eco-park', requestId: 'build-1' };
   const [first, second] = await Promise.all([post(student.idToken, command), post(student.idToken, command)]);
   assert.equal(first.student.coins, 30);
@@ -224,6 +230,20 @@ test('existing build and board actions commit a retry only once', async () => {
   assert.equal(first.queued, true);
   const balanceAfterOrder = (await db.doc(`students/${student.localId}`).get()).get('coins');
   assert.equal(balanceAfterOrder, 30);
+  const built = await post(student.idToken, {
+    action: 'city', kind: 'accelerate', jobId: second.student.buildingJobs[0].id, requestId: 'finish-build-1',
+  });
+  assert.equal(built.student.buildings[0].level, 1);
+  const upgrade = {
+    action: 'city', kind: 'upgrade', plotId: 'plot-1', currency: 'diamonds',
+    expectedLevel: 1, requestId: 'upgrade-1',
+  };
+  const [upgraded, retry] = await Promise.all([post(student.idToken, upgrade), post(student.idToken, upgrade)]);
+  const tier = built.construction.tiers['eco-park'][1];
+  assert.equal(upgraded.student.buildings[0].level, 2);
+  assert.equal(retry.student.buildings[0].level, 2);
+  assert.equal(retry.student.diamonds, built.student.diamonds - tier.diamonds);
+  assert.equal(retry.student.competitionScore, built.student.competitionScore + tier.score);
   const roll = { action: 'city', kind: 'roll', requestId: 'roll-1', expectedBoardVersion: 0 };
   const played = await post(student.idToken, roll);
   const retried = await post(student.idToken, roll);
