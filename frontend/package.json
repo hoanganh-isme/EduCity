@@ -10,6 +10,7 @@
     "test": "tsx --test test/quiz.test.ts",
     "test:emulator": "tsx --test test/emulator.test.ts",
     "test:browser": "tsx --test test/browser.test.ts",
+    "test:graphics": "tsx --test test/graphics.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

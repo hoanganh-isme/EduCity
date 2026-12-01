@@ -24,10 +24,24 @@ import { quizStudentPatch } from './services/quizOutcome';
 import { buildDefaultStudent, getOrCreateStudentByUid, updateStudentIdentity } from './services/studentService';
 import type { LeaderboardEntry, QuizOutcome, StudentProfile, VisitCity } from './types/game';
 import type { TimedQuiz } from './types/timedQuiz';
+import type { AnimationReward } from './game/BoardScene';
 import { setSoundEnabled } from './utils/soundEffects';
 
 const TeacherDashboard = lazy(() => import('./components/TeacherDashboard')
   .then(({ TeacherDashboard }) => ({ default: TeacherDashboard })));
+const LearningScene = lazy(() => import('./game/LearningScene').then(({ LearningScene }) => ({ default: LearningScene })));
+const PreviewHud = lazy(() => import('./game/PreviewHud').then(({ PreviewHud }) => ({ default: PreviewHud })));
+const BoardScene = lazy(() => import('./game/BoardScene').then(({ BoardScene }) => ({ default: BoardScene })));
+
+const useGraphicsPreview = (import.meta.env.DEV || __EDUCITY_VERCEL_ENV__ === 'preview') &&
+  new URLSearchParams(window.location.search).get('preview') === '2-5d';
+const sceneLoading = <p className="mx-auto max-w-4xl p-6 text-sm font-bold text-emerald-900" role="status">Đang tải cảnh 2.5D…</p>;
+function animationReward(before: StudentProfile, after: StudentProfile): AnimationReward {
+  return {
+    coinsGained: after.coins - before.coins,
+    diamondsGained: (after.diamonds ?? GAME_RULES.INITIAL_DIAMONDS) - (before.diamonds ?? GAME_RULES.INITIAL_DIAMONDS),
+  };
+}
 
 export default function App() {
   const { user, loading: authLoading, logout } = useAuth();
@@ -288,7 +302,7 @@ export default function App() {
     void refreshLeaderboard();
   }, [activeStudent, isTeacherPreview, construction, applyCitySnapshot, refreshLeaderboard]);
 
-  const handleBoardRoll = useCallback(async (requestId: string): Promise<BoardRoll> => {
+  const handleBoardRoll = useCallback(async (requestId: string): Promise<BoardRoll & AnimationReward> => {
     if (!activeStudent) throw new Error('Không tìm thấy thành phố.');
     if (isTeacherPreview) {
       if (!previewBoard) throw new Error('Chưa tải được cấu hình Board Game.');
@@ -296,13 +310,13 @@ export default function App() {
         (size) => Math.floor(Math.random() * size));
       setPreviewStudent(next);
       setPreviewChallenge(challenge);
-      return result;
+      return { ...result, ...animationReward(activeStudent, next) };
     }
     const result = await runCityAction({ kind: 'roll', expectedBoardVersion: activeStudent.boardVersion ?? 0 }, requestId);
     if (!result.roll) throw new Error('Không tìm thấy kết quả tung xúc xắc.');
     applyCitySnapshot(result);
     void refreshLeaderboard();
-    return result.roll;
+    return { ...result.roll, ...animationReward(activeStudent, result.student) };
   }, [activeStudent, isTeacherPreview, previewBoard, environment, applyCitySnapshot, refreshLeaderboard]);
 
   const handleBoardAnswer = useCallback(async (challengeId: string, choice: number | null, requestId: string) => {
@@ -312,13 +326,13 @@ export default function App() {
       const result = answerBoard(activeStudent, previewChallenge, choice, environment);
       setPreviewStudent(result.student);
       setPreviewChallenge(null);
-      return result;
+      return { correct: result.correct, answer: result.answer, ...animationReward(activeStudent, result.student) };
     }
     const result = await runCityAction({ kind: 'board-answer', challengeId, choice }, requestId);
     if (!result.boardAnswer) throw new Error('Không tìm thấy kết quả thử thách.');
     applyCitySnapshot(result);
     void refreshLeaderboard();
-    return result.boardAnswer;
+    return { ...result.boardAnswer, ...animationReward(activeStudent, result.student) };
   }, [activeStudent, isTeacherPreview, previewChallenge, environment, applyCitySnapshot, refreshLeaderboard]);
 
   const handleShopAction = useCallback(async (action: ShopAction, requestId: string) => {
@@ -328,9 +342,11 @@ export default function App() {
       if (!item) throw new Error('Không tìm thấy vật phẩm.');
       setPreviewStudent(action.kind === 'buy' ? buyShopItem(activeStudent, item, action.currency)
         : useShopItem(activeStudent, item, action.zoneId));
+      if (useGraphicsPreview && action.kind === 'use-item') setShopTab(null);
       return;
     }
     applyCitySnapshot(await runCityAction(action, requestId));
+    if (useGraphicsPreview && action.kind === 'use-item') setShopTab(null);
     void refreshLeaderboard();
   }, [activeStudent, isTeacherPreview, shop, applyCitySnapshot, refreshLeaderboard]);
 
@@ -415,23 +431,50 @@ export default function App() {
     );
   }
 
+  const selectZone = (zone: IslandZoneMeta) => {
+    if (!activeZone) {
+      setResumedQuiz(null);
+      setActiveZone(zone);
+    }
+    setQuizVisible(true);
+  };
+  const openBoard = () => setShowDiceModal(true);
+  const openShop = () => setShopTab('shop');
+  const openLeaderboard = () => setShowLeaderboardModal(true);
+  const openCleanup = () => setShopTab('bag');
+  const boardProps = {
+    coins: activeStudent.coins,
+    diamonds: activeStudent.diamonds ?? GAME_RULES.INITIAL_DIAMONDS,
+    diceTurns: activeStudent.diceTurns,
+    onClose: () => setShowDiceModal(false),
+    initialPosition: activeStudent.boardPosition ?? 0,
+    tiles: isTeacherPreview ? previewBoard?.tiles ?? defaultBoardTiles : boardTiles,
+    challenge: activeStudent.boardChallenge,
+    onAnswer: handleBoardAnswer,
+    onRoll: handleBoardRoll,
+  };
+
   // 5. Màn hình Học sinh (hoặc Chế độ Giáo viên làm thử như Học sinh)
   return (
-    <div className="min-h-screen bg-[#9c79c8] text-slate-800">
-      <TopHud
+    <div className={useGraphicsPreview ? 'edu25d-page' : 'min-h-screen bg-[#9c79c8] text-slate-800'}>
+      {useGraphicsPreview ? <Suspense fallback={sceneLoading}>
+        <PreviewHud student={activeStudent} soundOn={soundOn} onSound={handleToggleSound}
+          onBoard={openBoard} onShop={openShop} onLogout={handleLogout} onUpdateIdentity={handleUpdateIdentity}
+          onReturnToTeacher={isTeacherPreview ? handleReturnToTeacher : undefined} />
+      </Suspense> : <TopHud
         student={activeStudent}
         myRank={myRank}
         soundOn={soundOn}
         isTeacherPreview={isTeacherPreview}
         onToggleSound={handleToggleSound}
-        onOpenDiceGame={() => setShowDiceModal(true)}
-        onOpenShop={() => setShopTab('shop')}
+        onOpenDiceGame={openBoard}
+        onOpenShop={openShop}
         environment={environment}
-        onOpenLeaderboard={() => setShowLeaderboardModal(true)}
+        onOpenLeaderboard={openLeaderboard}
         onUpdateIdentity={handleUpdateIdentity}
         onExitToRoleSelect={handleLogout}
         onReturnToTeacher={handleReturnToTeacher}
-      />
+      />}
 
       {gameplayError && <div role="alert" className="mx-auto mt-3 flex max-w-4xl items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
         <span>{gameplayError}</span>
@@ -457,24 +500,23 @@ export default function App() {
               }
             : null
         }
-        onSelectZone={(zone) => {
-          if (!activeZone) {
-            setResumedQuiz(null);
-            setActiveZone(zone);
-          }
-          setQuizVisible(true);
-        }}
+        onSelectZone={selectZone}
         jobs={activeStudent.buildingJobs ?? []}
         construction={construction}
         cityClockOffset={isTeacherPreview ? 0 : cityClockOffset}
         litter={activeStudent.litter ?? {}}
         plantedTrees={activeStudent.plantedTrees ?? {}}
         needsCleanup={activeStudent.greenIndex < environment.severeThreshold}
-        onOpenCleanup={() => setShopTab('bag')}
+        onOpenCleanup={openCleanup}
         onConstruction={handleConstruction}
         onAccelerate={handleAccelerate}
-        onOpenLeaderboard={() => setShowLeaderboardModal(true)}
+        onOpenLeaderboard={openLeaderboard}
         onRefresh={() => { void refreshCity().catch(console.error); void refreshLeaderboard(); }}
+        renderScene={useGraphicsPreview && !visitingTarget ? (onOpenPlot) => <Suspense fallback={sceneLoading}>
+          <LearningScene student={activeStudent} activeLessonId={activeZone?.id} cityClockOffset={isTeacherPreview ? 0 : cityClockOffset}
+            warningThreshold={environment.warningThreshold} onSelectZone={selectZone} onOpenPlot={onOpenPlot}
+            onLeaderboard={openLeaderboard} onCleanup={openCleanup} />
+        </Suspense> : undefined}
       />
 
       {activeZone && (
@@ -503,19 +545,9 @@ export default function App() {
         onAction={handleShopAction} loadHistory={isTeacherPreview ? undefined : environmentApi.history}
         onClose={() => setShopTab(null)} />}
 
-      {showDiceModal && (
-        <DiceBoardModal
-          coins={activeStudent.coins}
-          diamonds={activeStudent.diamonds ?? GAME_RULES.INITIAL_DIAMONDS}
-          diceTurns={activeStudent.diceTurns}
-          onClose={() => setShowDiceModal(false)}
-          initialPosition={activeStudent.boardPosition ?? 0}
-          tiles={isTeacherPreview ? previewBoard?.tiles ?? defaultBoardTiles : boardTiles}
-          challenge={activeStudent.boardChallenge}
-          onAnswer={handleBoardAnswer}
-          onRoll={handleBoardRoll}
-        />
-      )}
+      {showDiceModal && (useGraphicsPreview
+        ? <Suspense fallback={sceneLoading}><BoardScene {...boardProps} /></Suspense>
+        : <DiceBoardModal {...boardProps} />)}
 
       {showLeaderboardModal && (
         <LeaderboardModal

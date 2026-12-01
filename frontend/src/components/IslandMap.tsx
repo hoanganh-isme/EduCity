@@ -52,6 +52,7 @@ interface IslandMapProps {
   onOpenCleanup: () => void;
   onOpenLeaderboard: () => void;
   onRefresh: () => void;
+  renderScene?: (openPlot: (plotId: string) => void) => React.ReactNode;
 }
 
 const coinButton = 'w-full rounded-lg bg-amber-100 p-2 text-xs font-bold text-amber-950 hover:bg-amber-200 disabled:opacity-50';
@@ -87,6 +88,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
     onOpenCleanup,
     onOpenLeaderboard,
     onRefresh,
+    renderScene,
   }) => {
     const [activePlotId, setActivePlotId] = useState<string | null>(null);
     const [buildingError, setBuildingError] = useState<string | null>(null);
@@ -168,6 +170,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
         const queued = await onConstruction({ plotId: activePlotId, buildingType, expectedLevel, currency });
         playBuildSound();
         showToast(queued ? 'Công trình đã bắt đầu thi công.' : 'Đã hoàn thành công trình!');
+        if (renderScene && !queued) setActivePlotId(null);
       } catch (err) {
         setBuildingError(err instanceof Error ? err.message : 'Không thể cập nhật công trình.');
       } finally {
@@ -176,8 +179,8 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
     };
 
     return (
-      <div className="min-h-[calc(100vh-64px)] bg-gradient-to-b from-[#9c79c8] via-[#a683d3] to-[#8d68be] px-3 py-4 sm:px-6 sm:py-5">
-        <div className="mx-auto max-w-6xl space-y-4">
+      <div className={renderScene ? undefined : 'min-h-[calc(100vh-64px)] bg-gradient-to-b from-[#9c79c8] via-[#a683d3] to-[#8d68be] px-3 py-4 sm:px-6 sm:py-5'}>
+        {renderScene ? renderScene(handleOpenPlot) : <div className="mx-auto max-w-6xl space-y-4">
           {!visitMode && needsCleanup && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-rose-100 p-3 text-sm font-semibold text-rose-900">
             Nhiệm vụ vệ sinh: hãy dọn rác hoặc trồng cây để phục hồi chỉ số Xanh.
             <button type="button" onClick={onOpenCleanup} className="rounded-lg bg-rose-700 px-3 py-2 text-white">Mở túi đồ</button>
@@ -567,7 +570,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
               </div>
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* Modal Xây mới hoặc Nâng cấp công trình */}
         {activePlotId && (
@@ -613,7 +616,11 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                       onClick={async () => {
                         setIsBuilding(true);
                         setBuildingError(null);
-                        try { await onAccelerate(activeJob.id); showToast('Đã hoàn thành công trình!'); }
+                        try {
+                          await onAccelerate(activeJob.id);
+                          showToast('Đã hoàn thành công trình!');
+                          if (renderScene) setActivePlotId(null);
+                        }
                         catch (error) { setBuildingError(error instanceof Error ? error.message : 'Không thể hoàn thành sớm.'); }
                         finally { setIsBuilding(false); }
                       }}>Hoàn thành sớm ({accelerationCost(activeJob, now)} 💎)</button>}
