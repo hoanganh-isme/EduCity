@@ -406,8 +406,10 @@
   .edu25d-resource .edu25d-sprite { width: 16px; height: 16px; }
   .edu25d-resource svg { width: 13px; height: 13px; }
   .edu25d-resource--leaf > span { display: none; }
-  .edu25d-hud-actions { width: 100%; justify-content: end; }
-  .edu25d-hud-actions .edu25d-action { min-height: 37px; padding: 5px 9px; }
+  .edu25d-hud-actions { width: 100%; justify-content: flex-start; gap: 5px; }
+  .edu25d-hud-actions .edu25d-action { min-height: 37px; padding: 5px 8px; gap: 5px; font-size: 12px; }
+  .edu25d-hud-actions .edu25d-action svg { width: 16px; }
+  .edu25d-hud-actions .edu25d-action--quiet { margin-right: auto; }
   .edu25d-hud-actions .edu25d-icon-button, .edu25d-account summary { width: 37px; height: 37px; }
   .edu25d-heading { align-items: start; gap: 5px; }
   .edu25d-heading p, .edu25d-overline { font-size: 11px; }
@@ -428,6 +430,10 @@
   .edu25d-board-header .edu25d-icon-button { width: 36px; height: 36px; }
   .edu25d-board-header .edu25d-icon-button svg { width: 20px; }
   .edu25d-board-reward > span { font-size: 12px; }
+}
+@media (max-width: 365px) {
+  .edu25d-hud-actions .edu25d-action--quiet { width: 37px; padding-inline: 5px; }
+  .edu25d-hud-actions .edu25d-action--quiet span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .edu25d-page *, .edu25d-board * {

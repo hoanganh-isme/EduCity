@@ -236,6 +236,9 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
       await signIn(mobile, url);
       assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
+      const storeButton = mobile.getByRole('button', { name: 'Cửa hàng', exact: true });
+      const storePosition = await storeButton.boundingBox();
+      assert(storePosition && storePosition.x >= 0 && storePosition.x + storePosition.width <= 390);
       await mobile.getByRole('button', { name: 'Phóng to' }).tap();
       assert.equal(await mobile.locator('.edu25d-camera-world').getAttribute('data-zoom'), '1.25');
       await mobile.getByRole('button', { name: 'Đặt lại bản đồ' }).tap();

@@ -52,7 +52,7 @@ export function PreviewHud({ student, soundOn, onSound, onBoard, onShop, onHisto
         <span className="edu25d-resource edu25d-resource--leaf"><Leaf /><b>{student.greenIndex}%</b><span>Xanh</span></span>
       </div>
       <nav aria-label="Điều khiển EduCity" className="edu25d-hud-actions">
-        <button type="button" className="edu25d-action edu25d-action--quiet" onClick={onShop}><ShoppingBag size={18} /><span>Cửa hàng</span></button>
+        <button type="button" className="edu25d-action edu25d-action--quiet" aria-label="Cửa hàng" onClick={onShop}><ShoppingBag size={18} /><span>Cửa hàng</span></button>
         <button type="button" className="edu25d-action edu25d-action--gold" onClick={onBoard}><Dices size={20} /><span>Board Game</span><b>{student.diceTurns}</b></button>
         {onHistory && <button type="button" className="edu25d-icon-button" aria-label="Lịch sử làm bài" title="Lịch sử làm bài" onClick={onHistory}><ClipboardList size={19} /></button>}
         <button type="button" className="edu25d-icon-button" aria-label={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'} title={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'} onClick={onSound}>
