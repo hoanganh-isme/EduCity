@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { chromium, type Locator, type Page } from 'playwright-core';
 import { createServer } from 'vite';
 import { firebaseAdmin } from '../server/firebaseAdmin';
-import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
+import { defaultBoardTiles, noBoardEffect, type BoardRoll } from '../src/types/board';
 
 async function readFrames(page: Page) {
   return page.evaluate(async () => {
@@ -89,8 +89,10 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       return request.postDataJSON()?.kind === 'roll';
     }, { timeout: 12_000 });
     const [response] = await Promise.all([outcome, button.click()]);
-    const body = await response.json();
+    const body = await response.json() as { roll?: BoardRoll };
     assert(response.ok(), JSON.stringify(body));
+    assert(body.roll);
+    return body.roll;
   }
 
   try {
@@ -101,27 +103,25 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
     try {
       const url = base;
       const desktop = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
+      await desktop.addInitScript(() => localStorage.setItem('educity-island-motion-paused', 'true'));
       const errors: string[] = [];
       desktop.on('pageerror', (error) => errors.push(error.message));
       await signIn(desktop, url);
       const world = desktop.locator('.edu25d-camera-world');
       const park = desktop.locator('[data-plot="plot-1"]');
       assert.equal(await desktop.getByRole('button', { name: /^(Học tập|Thành phố)$/ }).count(), 0);
+      assert.equal(await desktop.getByRole('button', { name: /chuyển động trên đảo/i }).count(), 0);
       const flock = desktop.locator('.edu25d-flock');
       assert(await flock.evaluate(async (element) => {
         const before = element.getBoundingClientRect().x;
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         return element.getBoundingClientRect().x !== before;
       }));
-      await desktop.getByRole('button', { name: 'Tạm dừng chuyển động trên đảo' }).click();
-      assert.equal(await flock.evaluate((element) => getComputedStyle(element).animationPlayState), 'paused');
       const inspectMap = desktop.getByRole('button', { name: /BÀI 1: PHÂN SỐ/ }).first();
       await inspectMap.locator('img').evaluate((image) => (image as HTMLImageElement).decode());
       await screenshot(desktop, 'moi-truong-2-5d.png');
       const desktopFrames = output ? await readFrames(desktop) : null;
       await desktop.getByRole('button', { name: 'Khu tiếp theo' }).click();
-      assert.equal(await flock.evaluate((element) => getComputedStyle(element).animationPlayState), 'paused');
-      await desktop.getByRole('button', { name: 'Bật chuyển động trên đảo' }).click();
       assert.equal(await flock.evaluate((element) => getComputedStyle(element).animationPlayState), 'running');
       await park.waitFor({ state: 'visible' });
       await desktop.locator('[data-lesson-site="graphics-catalog"]').click();
@@ -200,7 +200,21 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       await desktop.getByRole('button', { name: /Board Game/ }).click();
       let dialog = desktop.getByRole('dialog', { name: 'Board Game' });
       const boardStage = desktop.locator('[data-board-stage]');
-      await requestRoll(desktop, dialog.getByRole('button', { name: 'Tung xúc xắc' }));
+      const rolled = await requestRoll(desktop, dialog.getByRole('button', { name: 'Tung xúc xắc' }));
+      const drop = boardStage.locator('.edu25d-dice-drop');
+      await desktop.locator('[data-board-stage="rolling"] .edu25d-dice-cube').waitFor();
+      assert.equal(await drop.locator('.edu25d-dice-bounce').evaluate((element) => getComputedStyle(element).animationName), 'edu25d-dice-bounce');
+      await desktop.locator('[data-board-stage="settled"]').getByText(`${rolled.roll} điểm`, { exact: true }).waitFor();
+      assert.equal(await drop.locator('.edu25d-dice-cube').evaluate((cube) => {
+        const orientation = new DOMMatrixReadOnly(getComputedStyle(cube).transform);
+        const depths = [...cube.children].map((face) => {
+          const rotation = new DOMMatrixReadOnly(getComputedStyle(face).transform);
+          return orientation.multiply(rotation).transformPoint(new DOMPoint(0, 0, 1, 0)).z;
+        });
+        return depths.indexOf(Math.max(...depths)) + 1;
+      }), rolled.roll);
+      assert.equal(await boardStage.locator('.edu25d-pawn').getAttribute('data-board-position'), String(rolled.start));
+      await screenshot(desktop, 'xuc-xac-giua-ban-co.png');
       await desktop.locator('[data-board-stage="moving"]').waitFor();
       await desktop.locator('[data-board-stage="completed"]').waitFor();
       await dialog.locator('.edu25d-board-reward').getByText('+17 xu').waitFor();

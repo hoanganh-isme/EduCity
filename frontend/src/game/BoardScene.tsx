@@ -9,7 +9,7 @@ import './scene.css';
 export interface AnimationReward { coinsGained: number; diamondsGained: number }
 type Roll = BoardRoll & AnimationReward;
 type Answer = AnimationReward & { correct: boolean; answer: string };
-type Stage = 'idle' | 'requesting' | 'rolling' | 'moving' | 'resolving' | 'completed';
+type Stage = 'idle' | 'requesting' | 'rolling' | 'settled' | 'moving' | 'resolving' | 'completed';
 type PendingRoll = { id: string; version: number };
 
 interface Props {
@@ -37,6 +37,16 @@ const tileArt: Record<BoardKind, { asset: SpriteKey; top: string; edge: string; 
 };
 
 const pips: number[][] = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+const dieFaces = [
+  { face: 'rotateX(90deg)', up: 'rotateX(0deg)' },
+  { face: 'rotateY(0deg)', up: 'rotateX(90deg)' },
+  { face: 'rotateY(90deg)', up: 'rotateZ(-90deg)' },
+  { face: 'rotateY(-90deg)', up: 'rotateZ(90deg)' },
+  { face: 'rotateY(180deg)', up: 'rotateX(-90deg)' },
+  { face: 'rotateX(-90deg)', up: 'rotateX(180deg)' },
+];
+const diceDropMs = 780;
+const diceRevealMs = 470;
 const tilePath = 'M7 25L45 4Q50 1 55 4L93 25Q100 29 93 33L55 55Q50 58 45 55L7 33Q0 29 7 25Z';
 
 function tilePoint(tile: BoardTile) {
@@ -71,26 +81,25 @@ function Tile({ tile, active, animated }: { tile: BoardTile; active: boolean; an
   </div>;
 }
 
-function DiceFace({ value, rolling }: { value: number | null; rolling: boolean }) {
-  const face = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!rolling || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const animation = face.current?.animate?.([
-      { transform: 'translateY(0) rotate(0deg)' },
-      { transform: 'translateY(-10px) rotate(22deg) scale(1.09)', offset: .45 },
-      { transform: 'translateY(-2px) rotate(-12deg)', offset: .8 },
-      { transform: 'translateY(0) rotate(0deg)' },
-    ], { duration: 420, iterations: Infinity, easing: 'ease-in-out' });
-    if (!animation) return;
-    const sync = () => { if (document.hidden) animation.pause(); else animation.play(); };
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => { document.removeEventListener('visibilitychange', sync); animation.cancel(); };
-  }, [rolling]);
-  return <div className="edu25d-die" ref={face}
-    role={value ? 'img' : undefined} aria-label={value ? `Xúc xắc ${value} điểm` : undefined}>
-    {value && !rolling ? Array.from({ length: 9 }, (_, index) =>
-      <i key={index} className={pips[value]?.includes(index) ? 'is-pip' : ''} />) : <Sprite asset="die" />}
+function DicePips({ value }: { value: number }) {
+  return <>{Array.from({ length: 9 }, (_, index) =>
+    <i key={index} className={pips[value]?.includes(index) ? 'is-pip' : ''} />)}</>;
+}
+
+function DiceDrop({ value, settled }: { value: number; settled: boolean }) {
+  const style = { '--drop-duration': `${diceDropMs}ms`, '--die-up': dieFaces[value - 1].up } as CSSProperties;
+  return <div className="edu25d-dice-drop" aria-hidden="true" style={style}>
+    <div className="edu25d-dice-shadow" />
+    <div className="edu25d-dice-impact" />
+    <div className="edu25d-dice-bounce">
+      <div className="edu25d-dice-cube">
+        {dieFaces.map(({ face }, index) => <div key={face} className="edu25d-dice-side"
+          style={{ transform: `${face} translateZ(calc(var(--die-size) / 2))` }}>
+          <DicePips value={index + 1} />
+        </div>)}
+      </div>
+    </div>
+    {settled && <span className="edu25d-dice-result">{value} điểm</span>}
   </div>;
 }
 
@@ -117,7 +126,9 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, player
   const answerRequest = useRef<{ challenge: string; choice: number | null; id: string } | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const challengeTitle = useRef<HTMLHeadingElement>(null);
-  const animating = stage === 'requesting' || stage === 'rolling' || stage === 'moving';
+  const showingDrop = stage === 'rolling' || stage === 'settled';
+  const shownValue = stage === 'rolling' ? null : value;
+  const animating = stage === 'requesting' || showingDrop || stage === 'moving';
   const challengeOpen = Boolean(challenge && !animating);
   const currentTile = tiles.find(({ index }) => index === (animating ? cursor : initialPosition)) ?? tiles[0];
   const point = currentTile ? tilePoint(currentTile) : { x: 50, y: 50 };
@@ -174,10 +185,14 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, player
       const result = await onRoll(pending.id, pending.version);
       rememberRoll(null);
       if (controller.signal.aborted) return;
+      setValue(result.roll);
+      setMessage('Xúc xắc đang rơi…');
       setStage('rolling');
       playDiceSound();
-      if (!await waitForMotion(380, controller.signal)) return;
-      setValue(result.roll);
+      if (!await waitForMotion(diceDropMs, controller.signal)) return;
+      setStage('settled');
+      setMessage(`Xúc xắc ra ${result.roll} điểm.`);
+      if (!await waitForMotion(diceRevealMs, controller.signal)) return;
       setCursor(result.start);
       setMessage('Quân cờ đang di chuyển…');
       setStage('moving');
@@ -256,7 +271,7 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, player
         </div>
         <button type="button" className="edu25d-icon-button" aria-label="Đóng Board Game" disabled={answering} onClick={onClose} ref={closeButton}><X /></button>
       </header>
-      <div className={`edu25d-board-stage ${animating ? 'is-animating' : ''}`} data-board-stage={challengeOpen ? 'resolving' : stage}>
+      <div className="edu25d-board-stage" data-board-stage={challengeOpen ? 'resolving' : stage}>
         <div className="edu25d-board-pond" aria-hidden="true" />
         <Sprite asset="bridge" className="edu25d-board-bridge" />
         <Sprite asset="tree" className="edu25d-board-tree edu25d-board-tree--left" />
@@ -270,6 +285,7 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, player
         <div className="edu25d-pawn" data-board-position={currentTile?.index} style={{ left: `${point.x}%`, top: `${point.y}%` }}>
           <Sprite asset="explorer" />
         </div>
+        {showingDrop && value !== null && <DiceDrop value={value} settled={stage === 'settled'} />}
         {reward && <div className="edu25d-board-reward" aria-live="polite">
           {reward.coinsGained > 0 && <span><Sprite asset="coin" /> +{reward.coinsGained} xu</span>}
           {reward.diamondsGained > 0 && <span><Sprite asset="gem" /> +{reward.diamondsGained} kim cương</span>}
@@ -279,14 +295,17 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, player
         </ol>
       </div>
       <div className="edu25d-board-controls">
-        <DiceFace value={value} rolling={stage === 'rolling'} />
+        <div className="edu25d-die" role={shownValue !== null ? 'img' : undefined}
+          aria-label={shownValue !== null ? `Xúc xắc ${shownValue} điểm` : undefined}>
+          {shownValue !== null ? <DicePips value={shownValue} /> : <Sprite asset="die" />}
+        </div>
         <div className="edu25d-board-readout">
           <b>{currentTile?.title} · {diceTurns} lượt còn lại</b>
           <p role={hasError ? 'alert' : 'status'}>{message}</p>
         </div>
         <button type="button" className="edu25d-action edu25d-action--gold" onClick={roll}
           disabled={animating || answering || challengeOpen || (diceTurns <= 0 && !rollRequest)}>
-          <Dices size={20} /> {stage === 'requesting' ? 'Đang xác nhận…' : animating ? 'Đang di chuyển…' : rollRequest ? 'Thử lại lượt tung' : diceTurns > 0 ? 'Tung xúc xắc' : 'Hết lượt'}
+          <Dices size={20} /> {stage === 'requesting' ? 'Đang xác nhận…' : showingDrop ? 'Đang tung…' : stage === 'moving' ? 'Đang di chuyển…' : rollRequest ? 'Thử lại lượt tung' : diceTurns > 0 ? 'Tung xúc xắc' : 'Hết lượt'}
         </button>
       </div>
       {challenge && challengeOpen && <section className="edu25d-challenge" aria-labelledby="edu25d-challenge-title">
