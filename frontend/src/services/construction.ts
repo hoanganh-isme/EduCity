@@ -1,6 +1,6 @@
-import { BUILDING_CATALOG, GAME_RULES, ISLAND_PLOTS } from '../constants/gameConfig';
-import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld';
-import type { StudentProfile } from '../types/game';
+import { BUILDING_CATALOG, GAME_RULES, ISLAND_PLOTS } from '../constants/gameConfig.js';
+import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld.js';
+import type { StudentProfile } from '../types/game.js';
 
 export const clampGreen = (value: number) => Math.max(0, Math.min(100, value));
 

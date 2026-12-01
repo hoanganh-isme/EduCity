@@ -1,8 +1,8 @@
-import { GAME_RULES, ISLAND_ZONES } from '../constants/gameConfig';
-import { clampGreen, spend } from './construction';
-import type { Currency } from '../types/cityWorld';
-import type { EnvironmentSettings, ShopItem } from '../types/environment';
-import type { StudentProfile } from '../types/game';
+import { GAME_RULES, ISLAND_ZONES } from '../constants/gameConfig.js';
+import { clampGreen, spend } from './construction.js';
+import type { Currency } from '../types/cityWorld.js';
+import type { EnvironmentSettings, ShopItem } from '../types/environment.js';
+import type { StudentProfile } from '../types/game.js';
 
 export function settleEnvironment(city: StudentProfile, settings: EnvironmentSettings, now: number): StudentProfile {
   if (city.lastEnvironmentUpdateAt === undefined) {

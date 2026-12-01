@@ -1,9 +1,9 @@
-import { GAME_RULES, ISLAND_ZONES } from '../constants/gameConfig';
-import { clampGreen } from './construction';
-import { addInventory } from './environment';
-import { noBoardEffect, type BoardChallenge, type BoardEffect, type BoardRoll, type BoardSettings, type ChallengeSetting } from '../types/board';
-import type { EnvironmentSettings } from '../types/environment';
-import type { StudentProfile } from '../types/game';
+import { GAME_RULES, ISLAND_ZONES } from '../constants/gameConfig.js';
+import { clampGreen } from './construction.js';
+import { addInventory } from './environment.js';
+import { noBoardEffect, type BoardChallenge, type BoardEffect, type BoardRoll, type BoardSettings, type ChallengeSetting } from '../types/board.js';
+import type { EnvironmentSettings } from '../types/environment.js';
+import type { StudentProfile } from '../types/game.js';
 
 export function boardReward(city: StudentProfile, reward: BoardEffect, environment: EnvironmentSettings) {
   const zone = ISLAND_ZONES[(city.boardPosition ?? 0) % ISLAND_ZONES.length];

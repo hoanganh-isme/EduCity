@@ -1,18 +1,18 @@
 import { createHash, randomInt } from 'node:crypto';
 import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
-import { GAME_RULES, ISLAND_ZONES } from '../src/constants/gameConfig';
-import { SAMPLE_QUESTIONS } from '../src/constants/sampleQuestions';
-import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome';
-import type { Question, QuizAttempt, StudentProfile } from '../src/types/game';
+import { GAME_RULES, ISLAND_ZONES } from '../src/constants/gameConfig.js';
+import { SAMPLE_QUESTIONS } from '../src/constants/sampleQuestions.js';
+import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome.js';
+import type { Question, QuizAttempt, StudentProfile } from '../src/types/game.js';
 import {
   defaultQuizTiming, defaultHintPolicy, getQuizSeconds, MAX_QUIZ_SECONDS, MIN_QUIZ_SECONDS,
   type ActiveQuiz, type FinishedQuiz, type QuizDecision, type QuizSettingsView,
   type QuizTimingSettings, type TimedQuiz, type HintPolicy,
-} from '../src/types/timedQuiz';
+} from '../src/types/timedQuiz.js';
 import { currentWrongIndex, documentId, getHintOffer, gradeQuiz, grantHint, nextUnanswered, quizResumeIndex,
-  readQuestion, RequestError, setQuizDecision, type SessionQuestion } from './quizRules';
-import { builtinHints } from './builtinHints';
-import { HINT_PATH, readHintPolicy } from './hintSettings';
+  readQuestion, RequestError, setQuizDecision, type SessionQuestion } from './quizRules.js';
+import { builtinHints } from './builtinHints.js';
+import { HINT_PATH, readHintPolicy } from './hintSettings.js';
 
 interface QuizSession {
   status: 'started' | 'completed';

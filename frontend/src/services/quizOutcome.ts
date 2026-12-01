@@ -1,5 +1,5 @@
-import { GAME_RULES } from '../constants/gameConfig';
-import type { QuizOutcome, StudentProfile } from '../types/game';
+import { GAME_RULES } from '../constants/gameConfig.js';
+import type { QuizOutcome, StudentProfile } from '../types/game.js';
 
 const clampGreen = (value: number) => Math.max(0, Math.min(100, value));
 

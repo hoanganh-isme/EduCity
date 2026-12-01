@@ -1,5 +1,5 @@
-import type { BuildingJob } from './cityWorld';
-import type { BoardChallenge } from './board';
+import type { BuildingJob } from './cityWorld.js';
+import type { BoardChallenge } from './board.js';
 
 export type UserRole = 'student' | 'teacher' | 'admin';
 

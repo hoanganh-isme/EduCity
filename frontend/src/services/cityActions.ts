@@ -1,5 +1,5 @@
-import { GAME_RULES } from '../constants/gameConfig';
-import type { StudentProfile } from '../types/game';
+import { GAME_RULES } from '../constants/gameConfig.js';
+import type { StudentProfile } from '../types/game.js';
 
 export function heartPatch(student: StudentProfile, targetId: string) {
   const liked = student.likedStudentIds ?? [];
