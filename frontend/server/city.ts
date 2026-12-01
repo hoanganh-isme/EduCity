@@ -1,15 +1,16 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import { heartPatch } from '../src/services/cityActions';
-import { answerBoard, rollBoard } from '../src/services/boardPlay';
-import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction';
-import { buyShopItem, settleEnvironment, useShopItem, walletChanges } from '../src/services/environment';
-import type { StudentProfile } from '../src/types/game';
-import type { CityHistoryEntry } from '../src/types/environment';
-import type { BoardRoll, ChallengeSetting } from '../src/types/board';
-import { BOARD_PATH, readBoard } from './boardSettings';
-import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop } from './citySettings';
-import { documentId, RequestError } from './quizRules';
+import { heartPatch, settleDailyHearts } from '../src/services/cityActions.js';
+import { answerBoard, rollBoard } from '../src/services/boardPlay.js';
+import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction.js';
+import { buyShopItem, settleEnvironment, useShopItem, walletChanges } from '../src/services/environment.js';
+import type { StudentProfile } from '../src/types/game.js';
+import type { CityHistoryEntry } from '../src/types/environment.js';
+import type { BoardRoll, ChallengeSetting } from '../src/types/board.js';
+import { BOARD_PATH, readBoard } from './boardSettings.js';
+import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop } from './citySettings.js';
+import { documentId, RequestError } from './quizRules.js';
+import { isDefaultLesson, readCatalogLesson } from './lessonCatalog.js';
 
 export async function cityAction(db: Firestore, uid: string, input: Record<string, unknown>) {
   const { kind } = input;
@@ -36,7 +37,7 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
     const shop = readShop(shopConfig.data());
     const board = readBoard(boardConfig.data());
     const cityConfig = { construction, environment, shop, boardTiles: board.tiles, serverNow: now };
-    const settled = settleConstruction(settleEnvironment(student, environment, now), now);
+    const settled = settleDailyHearts(settleConstruction(settleEnvironment(student, environment, now), now), now);
     const versionAt = Math.max(now, (student.updatedAt ?? 0) + 1);
     const snapshot = settled === student ? student : { ...settled, updatedAt: versionAt };
     if (kind === 'progress') {
@@ -99,18 +100,22 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
             patch = buyShopItem(settled, item, input.currency);
             historyLabel = `Mua ${item.name}`;
           } else {
-            patch = useShopItem(settled, item, documentId(input.zoneId));
+            const zoneId = documentId(input.zoneId);
+            if (!isDefaultLesson(zoneId)) {
+              readCatalogLesson(zoneId, (await tx.get(db.doc(`lessons/${zoneId}`))).data());
+            }
+            patch = useShopItem(settled, item, zoneId, shop, now, true);
             historyLabel = `Sử dụng ${item.name}`;
           }
           break;
         }
         case 'heart':
-          patch = heartPatch(settled, targetId!);
+          patch = heartPatch(settled, targetId!, now);
           historyLabel = 'Thả tim';
           break;
         case 'roll': {
           if ((settled.boardVersion ?? 0) !== input.expectedBoardVersion) throw new RequestError(409, 'Bàn chơi đã thay đổi. Hãy tải lại thành phố.');
-          const next = rollBoard(settled, board, environment, receiptId, (size) => randomInt(size));
+          const next = rollBoard(settled, board, environment, receiptId, (size) => randomInt(size), now);
           patch = next.student;
           roll = next.result;
           freshChallenge = next.challenge;
@@ -122,7 +127,7 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
           if (settled.boardChallenge?.id !== id) throw new RequestError(409, 'Thử thách này đã kết thúc.');
           const pending = pendingSnapshot?.data() as { challenge?: ChallengeSetting; completed?: boolean } | undefined;
           if (pending?.challenge?.id !== id || pending.completed) throw new RequestError(409, 'Không tìm thấy thử thách đang làm.');
-          const result = answerBoard(settled, pending.challenge, input.choice, environment);
+          const result = answerBoard(settled, pending.challenge, input.choice, environment, now);
           patch = result.student;
           boardAnswer = { correct: result.correct, answer: result.answer };
           historyLabel = result.correct ? 'Thử thách môi trường: trả lời đúng' : 'Thử thách môi trường: chưa đúng hoặc bỏ qua';

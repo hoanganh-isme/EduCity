@@ -1,7 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import { boardKinds, defaultBoardTiles, noBoardEffect, type BoardEffect, type BoardKind, type BoardSettings } from '../src/types/board';
-import { integer, SHOP_PATH, readShop } from './citySettings';
-import { documentId, RequestError } from './quizRules';
+import { boardKinds, defaultBoardTiles, noBoardEffect, type BoardEffect, type BoardKind, type BoardSettings } from '../src/types/board.js';
+import { integer, SHOP_PATH, readShop } from './citySettings.js';
+import { documentId, RequestError } from './quizRules.js';
 
 export const BOARD_PATH = 'game_settings/board';
 const defaultSettings: BoardSettings = {

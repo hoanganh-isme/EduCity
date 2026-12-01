@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gradeQuiz, setQuizDecision, type SessionQuestion } from '../server/quizRules';
-import { computeQuizOutcome } from '../src/services/quizOutcome';
+import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome';
 import { defaultQuizTiming, getQuizSeconds, secondsUntilDeadline } from '../src/types/timedQuiz';
 import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction';
 import { accelerationCost, defaultConstruction } from '../src/types/cityWorld';
 import type { StudentProfile } from '../src/types/game';
 import { buyShopItem, settleEnvironment, useShopItem } from '../src/services/environment';
 import { defaultEnvironment, defaultShop } from '../src/types/environment';
+import { heartPatch, nextHeartResetAt, settleDailyHearts } from '../src/services/cityActions';
 
 const questions: SessionQuestion[] = [
   { id: 'a', prompt: 'Câu A', options: ['A', 'B', 'C', 'D'], correctIndex: 2, explanation: 'Giải thích A' },
@@ -51,6 +52,21 @@ const city: StudentProfile = {
 };
 const order = { id: 'job', plotId: 'plot-1', buildingType: 'eco-park', expectedLevel: 0, currency: 'coins' as const };
 
+test('daily hearts reset at midnight in Vietnam and retain existing hearts on the first day', () => {
+  const before = Date.parse('2026-12-01T16:59:59Z');
+  const after = before + 1000;
+  const legacy = { ...city, likedStudentIds: ['friend'] };
+  const current = settleDailyHearts(legacy, before);
+  assert.equal(current.heartDay, '2026-12-01');
+  assert.equal(nextHeartResetAt(current.heartDay), after);
+  assert.throws(() => heartPatch(current, 'friend', before));
+  assert.deepEqual(settleDailyHearts(current, after).likedStudentIds, []);
+  const next = heartPatch(current, 'friend', after);
+  assert.equal(next.heartDay, '2026-12-02');
+  assert.deepEqual(next.likedStudentIds, ['friend']);
+  assert(next.coins > city.coins);
+});
+
 test('coin construction charges once, persists a deadline and awards results at completion', () => {
   const created = orderConstruction(city, defaultConstruction, order, 1000);
   assert.equal(created.student.coins, 70);
@@ -84,8 +100,35 @@ test('offline pollution is capped, consumed once, and cleanup consumes one purch
   const purchased = buyShopItem(polluted, defaultShop[0], 'coins');
   assert.equal(purchased.coins, 0);
   assert.throws(() => buyShopItem(purchased, defaultShop[0], 'coins'));
-  const clean = useShopItem(purchased, defaultShop[0], 'zone-lesson-1');
+  const clean = useShopItem(purchased, defaultShop[0], 'zone-lesson-1', defaultShop, 600_000);
   assert.equal(clean.litter?.['zone-lesson-1'], 0);
   assert.equal(clean.inventory?.broom, 0);
   assert.equal(clean.greenIndex, 61);
+});
+
+test('cleanup requires enough power, clears the pile, and restarts pollution after 100% Green', () => {
+  const [broom, kit, truck] = defaultShop;
+  const zone = 'zone-lesson-1';
+  const polluted = { ...city, greenIndex: 70, litter: { [zone]: 3, 'zone-lesson-2': 1 },
+    inventory: { broom: 2, 'cleanup-kit': 1, truck: 1 } };
+  assert.throws(() => useShopItem(polluted, broom, zone, defaultShop, 5000), /Rác cấp 3/);
+  const cleaned = useShopItem(polluted, kit, zone, defaultShop, 5000);
+  assert.equal(cleaned.litter?.[zone], 0);
+  assert.equal(cleaned.litter?.['zone-lesson-2'], 1);
+  assert.equal(cleaned.inventory?.['cleanup-kit'], 0);
+  assert.equal(cleaned.inventory?.broom, 2);
+  const heavy = { ...cleaned, greenIndex: 89, litter: { [zone]: 12, 'zone-lesson-2': 5 }, lastEnvironmentUpdateAt: 0 };
+  const wholeIsland = useShopItem(heavy, truck, zone, defaultShop, 59_999);
+  assert.equal(wholeIsland.greenIndex, 100);
+  assert.deepEqual(wholeIsland.litter, {});
+  assert.equal(wholeIsland.lastEnvironmentUpdateAt, 59_999);
+  const config = { ...defaultEnvironment, cycleMinutes: 1 };
+  assert.equal(settleEnvironment(wholeIsland, config, 119_998), wholeIsland);
+  const nextCycle = settleEnvironment(wholeIsland, config, 119_999);
+  assert.equal(nextCycle.greenIndex, 98);
+  assert.equal(nextCycle.litter?.[zone], 1);
+  assert.deepEqual(settleEnvironment({ ...heavy, greenIndex: 100 }, config, 120_000).litter, {});
+  assert.deepEqual(settleEnvironment(wholeIsland, { ...config, greenLoss: 0 }, 119_999).litter, {});
+  const quizReward = computeQuizOutcome(3, 3, 98);
+  assert.deepEqual(quizStudentPatch({ ...heavy, greenIndex: 98 }, quizReward, zone, 120_000).litter, {});
 });

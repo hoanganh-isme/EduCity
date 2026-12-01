@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ISLAND_ZONES } from '../constants/gameConfig';
+import type { IslandZoneMeta } from '../constants/gameConfig';
 import { loadQuestionReport, timedQuizApi } from '../services/gameplayApi';
 import { mergeQuestionPages, type QuestionPerformance, type ReportCursor } from '../services/questionReport';
 import type { StudentProfile } from '../types/game';
@@ -13,7 +13,7 @@ function dateField(daysBack: number) {
 
 const percent = (top: number, base: number) => base > 0 ? Math.round(top * 1000 / base) / 10 + '%' : '—';
 
-export function QuestionReportPanel({ students }: { students: StudentProfile[] }) {
+export function QuestionReportPanel({ students, lessons }: { students: StudentProfile[]; lessons: IslandZoneMeta[] }) {
   const [from, setFrom] = useState(() => dateField(29));
   const [to, setTo] = useState(() => dateField(0));
   const [className, setClassName] = useState('');
@@ -80,7 +80,7 @@ export function QuestionReportPanel({ students }: { students: StudentProfile[] }
         <label>Học sinh<input list="report-students" placeholder="UID học sinh hoặc để trống" className={field} value={studentId} onChange={(e) => setStudentId(e.target.value)} /></label>
         <datalist id="report-students">{students.map((student) => <option key={student.id} value={student.id}>{student.name} · {student.className}</option>)}</datalist>
         <label>Bài học<select className={field} value={lessonId} onChange={(e) => setLessonId(e.target.value)}>
-          <option value="">Tất cả bài</option>{ISLAND_ZONES.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
+          <option value="">Tất cả bài</option>{lessons.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
         </select></label>
         <label>Đề thi<input list="report-exams" placeholder="ID đề hoặc để trống" className={field} value={examId} onChange={(e) => setExamId(e.target.value)} /></label>
         <datalist id="report-exams">{exams.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}</datalist>

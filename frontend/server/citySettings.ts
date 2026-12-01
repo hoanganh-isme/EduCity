@@ -1,8 +1,8 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import { BUILDING_CATALOG } from '../src/constants/gameConfig';
-import { defaultConstruction, type BuildTier, type ConstructionSettings } from '../src/types/cityWorld';
-import { defaultEnvironment, defaultShop, type EnvironmentSettings, type ShopItem } from '../src/types/environment';
-import { documentId, RequestError } from './quizRules';
+import { BUILDING_CATALOG } from '../src/constants/gameConfig.js';
+import { defaultConstruction, type BuildTier, type ConstructionSettings } from '../src/types/cityWorld.js';
+import { defaultEnvironment, defaultShop, type EnvironmentSettings, type ShopItem } from '../src/types/environment.js';
+import { documentId, RequestError } from './quizRules.js';
 
 export const CONSTRUCTION_PATH = 'game_settings/construction';
 export const ENVIRONMENT_PATH = 'game_settings/environment';

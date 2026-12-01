@@ -81,7 +81,6 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = React.memo(
                     <div className="text-xs font-extrabold text-violet-700">
                       {entry.competitionScore} đ
                     </div>
-                    <div className="text-[10px] font-medium text-amber-700">{entry.coins} xu</div>
                   </div>
                 </div>
               );

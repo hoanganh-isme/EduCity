@@ -1,10 +1,9 @@
-import { BUILDING_CATALOG, GAME_RULES, ISLAND_PLOTS } from '../constants/gameConfig';
-import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld';
-import type { StudentProfile } from '../types/game';
+import { BUILDING_CATALOG, GAME_RULES, ISLAND_PLOTS } from '../constants/gameConfig.js';
+import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld.js';
+import { greenStatusPatch } from '../types/environment.js';
+import type { StudentProfile } from '../types/game.js';
 
-export const clampGreen = (value: number) => Math.max(0, Math.min(100, value));
-
-function applyCompletedJob(student: StudentProfile, job: BuildingJob, completedAt: number): StudentProfile {
+function applyCompletedJob(student: StudentProfile, job: BuildingJob, completedAt: number, now: number): StudentProfile {
   const building = BUILDING_CATALOG.find(({ type }) => type === job.buildingType);
   const prior = student.buildings.find(({ plotId }) => plotId === job.plotId);
   if (!building || (prior?.level ?? 0) !== job.targetLevel - 1) return student;
@@ -18,7 +17,7 @@ function applyCompletedJob(student: StudentProfile, job: BuildingJob, completedA
       : [...student.buildings, upgraded],
     cityScore: (student.cityScore ?? 0) + job.score,
     competitionScore: student.competitionScore + job.score,
-    greenIndex: clampGreen(student.greenIndex + job.greenDelta),
+    ...greenStatusPatch(student, job.greenDelta, now),
   };
 }
 
@@ -26,7 +25,7 @@ export function settleConstruction(student: StudentProfile, now: number): Studen
   const jobs = student.buildingJobs ?? [];
   const completed = jobs.filter((job) => job.finishesAt <= now).sort((a, b) => a.finishesAt - b.finishesAt);
   if (!completed.length) return student;
-  const updated = completed.reduce((city, job) => applyCompletedJob(city, job, job.finishesAt), student);
+  const updated = completed.reduce((city, job) => applyCompletedJob(city, job, job.finishesAt, now), student);
   return { ...updated, buildingJobs: jobs.filter((job) => job.finishesAt > now) };
 }
 
@@ -58,7 +57,7 @@ export function orderConstruction(
     diamondBase: tier.diamonds,
   };
   const paid = spend(student, currency, tier[currency]);
-  if (currency === 'diamonds') return { student: applyCompletedJob(paid, job, now), queued: false };
+  if (currency === 'diamonds') return { student: applyCompletedJob(paid, job, now, now), queued: false };
   return { student: { ...paid, buildingJobs: [...(student.buildingJobs ?? []), job] }, queued: true };
 }
 
@@ -66,6 +65,6 @@ export function accelerateConstruction(student: StudentProfile, settings: Constr
   if (!settings.earlyCompletion) throw new Error('Quản trị viên đã tắt hoàn thành sớm.');
   const job = student.buildingJobs?.find(({ id }) => id === jobId);
   if (!job) throw new Error('Công trình đã hoàn thành hoặc không còn thi công.');
-  const updated = applyCompletedJob(spend(student, 'diamonds', accelerationCost(job, now)), job, now);
+  const updated = applyCompletedJob(spend(student, 'diamonds', accelerationCost(job, now)), job, now, now);
   return { ...updated, buildingJobs: student.buildingJobs?.filter(({ id }) => id !== jobId) ?? [] };
 }

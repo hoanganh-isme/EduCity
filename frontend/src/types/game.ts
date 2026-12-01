@@ -1,5 +1,5 @@
-import type { BuildingJob } from './cityWorld';
-import type { BoardChallenge } from './board';
+import type { BuildingJob } from './cityWorld.js';
+import type { BoardChallenge } from './board.js';
 
 export type UserRole = 'student' | 'teacher' | 'admin';
 
@@ -80,6 +80,7 @@ export interface StudentProfile {
   completedZoneIds?: string[];
   /** Danh sách ID bạn học đã thả tim trong ngày (tối đa 3/ngày) */
   likedStudentIds?: string[];
+  heartDay?: string;
   /** Điểm thi đua tổng hợp dùng để xếp hạng */
   competitionScore: number;
   createdAt: number;
@@ -125,11 +126,12 @@ export interface LeaderboardEntry {
   name: string;
   className: string;
   competitionScore: number;
-  coins: number;
-  diamonds: number;
   greenIndex: number;
   buildingCount: number;
 }
+
+export type VisitCity = Pick<StudentProfile,
+  'id' | 'name' | 'className' | 'buildings' | 'competitionScore' | 'greenIndex' | 'completedZoneIds' | 'litter' | 'plantedTrees'>;
 
 /** Kết quả sau khi hoàn thành 1 lượt làm bài (tối đa 10 câu) */
 export interface QuizOutcome {

@@ -1,27 +1,51 @@
 import { auth } from '../lib/firebase';
-import type { StudentProfile } from '../types/game';
+import type { LeaderboardEntry, StudentProfile, VisitCity } from '../types/game';
 import type { HintPolicy, QuizSettingsView, TimedQuiz } from '../types/timedQuiz';
 import type { SessionQuestion } from '../../server/quizRules';
 import type { BoardRoll, BoardSettings, BoardTile } from '../types/board';
 import type { BuildTier, ConstructionSettings, Currency } from '../types/cityWorld';
 import type { CityHistoryEntry, EnvironmentSettings, ShopItem } from '../types/environment';
 import type { QuestionPerformance, ReportCursor, ReportFilter } from './questionReport';
+import type { CatalogLesson, StudentQuizHistory } from '../types/lessonCatalog';
+
+export class GameplayHttpError extends Error {
+  constructor(public readonly status: number, message: string) { super(message); }
+}
 
 async function request<T>(input: Record<string, unknown>): Promise<T> {
-  const token = await auth?.currentUser?.getIdToken();
-  if (!token) throw new Error('Hãy đăng nhập để tiếp tục.');
-  const response = await fetch('/api/gameplay', {
+  const current = auth?.currentUser;
+  if (!current) throw new Error('Hãy đăng nhập để tiếp tục.');
+  const body = JSON.stringify(input);
+  const send = (token: string) => fetch('/api/gameplay', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(input),
+    body,
     signal: AbortSignal.timeout(20_000),
   });
+  let response = await send(await current.getIdToken());
+  if (response.status === 401 && auth?.currentUser?.uid === current.uid) {
+    const token = await current.getIdToken(true).catch(() => null);
+    if (token && auth?.currentUser?.uid === current.uid) response = await send(token);
+  }
   const data = await response.json().catch(() => undefined);
-  if (!response.ok || data === undefined) throw new Error(data?.error ?? 'Không thể kết nối tới máy chủ.');
+  if (!response.ok) throw new GameplayHttpError(response.status, data?.error ?? 'Không thể kết nối tới máy chủ.');
+  if (data === undefined) throw new Error('Không thể kết nối tới máy chủ.');
   return data as T;
 }
 
+export const communityApi = {
+  leaderboard: () => request<{ entries: LeaderboardEntry[]; rank: number | null }>({ action: 'leaderboard' }),
+  visitCity: (targetId: string) => request<VisitCity>({ action: 'visit-city', targetId }),
+};
+
+export const lessonCatalogApi = {
+  load: () => request<CatalogLesson[]>({ action: 'lesson-catalog' }),
+  save: (lesson: Pick<CatalogLesson, 'active' | 'order' | 'zone' | 'topic' | 'artType' | 'title' | 'shortLabel' | 'subtitle'> & { id?: string; requestId: string }) =>
+    request<{ id: string }>({ ...lesson, description: lesson.subtitle, action: 'save-lesson' }),
+};
+
 export const timedQuizApi = {
+  history: () => request<StudentQuizHistory[]>({ action: 'quiz-history' }),
   exams: (lessonId: string) => request<{ id: string; title: string }[]>({ action: 'exams', lessonId }),
   start: (lessonId: string, requestId: string, examId?: string) =>
     request<TimedQuiz>({ action: 'start', lessonId, requestId, examId }),

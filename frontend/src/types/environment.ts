@@ -1,3 +1,5 @@
+import type { StudentProfile } from './game.js';
+
 export interface EnvironmentSettings {
   cycleMinutes: number;
   greenLoss: number;
@@ -43,3 +45,24 @@ export const defaultShop: ShopItem[] = [
   { id: 'truck', name: 'Xe thu gom rác', kind: 'cleanup', coins: 500, diamonds: 10, greenGain: 15, cleanupUnits: 6, active: true },
   { id: 'tree', name: 'Cây xanh', kind: 'plant', coins: 150, diamonds: 3, greenGain: 5, cleanupUnits: 0, active: true },
 ];
+
+export const clampGreen = (value: number) => Math.max(0, Math.min(100, value));
+
+export function visibleLitter(city: Pick<StudentProfile, 'greenIndex' | 'litter'>): Record<string, number> {
+  return city.greenIndex >= 100 ? {} : city.litter ?? {};
+}
+
+export function greenStatusPatch(city: StudentProfile, delta: number, now: number) {
+  const greenIndex = clampGreen(city.greenIndex + delta);
+  if (greenIndex === 100 && (city.greenIndex < 100 || Object.values(city.litter ?? {}).some((level) => level > 0))) {
+    return { greenIndex, litter: {}, lastEnvironmentUpdateAt: now };
+  }
+  return { greenIndex };
+}
+
+export function cleanupLimit(item: ShopItem, shop: readonly ShopItem[]) {
+  const cleanupTools = shop.filter(({ kind }) => kind === 'cleanup');
+  const available = cleanupTools.filter(({ active }) => active);
+  const tiers = available.length ? available : cleanupTools;
+  return tiers.some((tool) => tool.cleanupUnits > item.cleanupUnits) ? item.cleanupUnits : Infinity;
+}

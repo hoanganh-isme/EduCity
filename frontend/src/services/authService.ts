@@ -7,7 +7,7 @@ import {
   updateProfile,
   User,
 } from 'firebase/auth';
-import { doc, getDoc, runTransaction, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured } from '../lib/firebase';
 import { UserProfile, UserRole } from '../types/game';
 import { buildDefaultStudent, clearCachedLocalStudent } from './studentService';
@@ -104,8 +104,8 @@ function requireFirebaseAuth() {
 }
 
 function normalizeRole(role: unknown): UserRole {
-  if (role === 'teacher' || role === 'admin') return role;
-  return 'student';
+  if (role === 'teacher' || role === 'admin' || role === 'student') return role;
+  throw new Error('Tài khoản này chưa có vai trò hợp lệ trong EduCity.');
 }
 
 async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
@@ -160,16 +160,15 @@ export async function register(
   const trimmedPhone = phone.trim();
   const usernameRef = doc(firestore, USERNAMES_COLLECTION, normalizedUsername);
 
-  // Kiểm tra nhanh trước khi tạo tài khoản Firebase Auth
-  const existingUsernameSnap = await getDoc(usernameRef);
-  if (existingUsernameSnap.exists()) {
-    throw new Error('Tên tài khoản này đã được sử dụng. Vui lòng chọn tên khác.');
-  }
-
   const internalEmail = usernameToInternalEmail(normalizedUsername);
   let createdAuthUser: User | null = null;
 
   try {
+    // Kiểm tra nhanh trước khi tạo tài khoản Firebase Auth.
+    const existingUsernameSnap = await getDoc(usernameRef);
+    if (existingUsernameSnap.exists()) {
+      throw new Error('Tên tài khoản này đã được sử dụng. Vui lòng chọn tên khác.');
+    }
     const credential = await createUserWithEmailAndPassword(firebaseAuth, internalEmail, password);
     createdAuthUser = credential.user;
 
@@ -240,32 +239,36 @@ export async function login(username: string, password: string): Promise<UserPro
 
   const internalEmail = usernameToInternalEmail(normalizedUsername);
 
+  let signedInUid: string | undefined;
   try {
     const credential = await signInWithEmailAndPassword(firebaseAuth, internalEmail, password);
     const uid = credential.user.uid;
+    signedInUid = uid;
     let profile = await fetchUserProfile(uid);
 
     if (!profile) {
       const fallbackDisplayName = credential.user.displayName?.trim() || normalizedUsername;
-      await setDoc(doc(firestore, USERS_COLLECTION, uid), {
-        username: normalizedUsername,
-        displayName: fallbackDisplayName,
-        phone: '',
-        role: 'student',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const ref = doc(firestore, USERS_COLLECTION, uid);
+      await runTransaction(firestore, async (transaction) => {
+        if ((await transaction.get(ref)).exists()) return;
+        transaction.set(ref, {
+          username: normalizedUsername,
+          displayName: fallbackDisplayName,
+          phone: '',
+          role: 'student',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       });
-      profile = {
-        uid,
-        username: normalizedUsername,
-        displayName: fallbackDisplayName,
-        phone: '',
-        role: 'student',
-      };
+      profile = await fetchUserProfile(uid);
+      if (!profile) throw new Error('Chưa tải được hồ sơ. Vui lòng thử lại.');
     }
 
     return profile;
   } catch (error) {
+    if (signedInUid && firebaseAuth.currentUser?.uid === signedInUid) {
+      await signOut(firebaseAuth).catch(() => {});
+    }
     throw new Error(mapFirebaseAuthError(error));
   }
 }
@@ -276,15 +279,19 @@ export async function loginTeacher(username: string, password: string): Promise<
   const usernameErr = validateUsername(username);
   if (usernameErr) throw new Error(usernameErr);
   if (!password) throw new Error('Vui lòng nhập mật khẩu.');
+  let signedInUid: string | undefined;
   try {
     const { user } = await signInWithEmailAndPassword(firebaseAuth, usernameToInternalEmail(username), password);
+    signedInUid = user.uid;
     const profile = await fetchUserProfile(user.uid);
     if (!profile || (profile.role !== 'teacher' && profile.role !== 'admin')) {
-      await signOut(firebaseAuth);
       throw new Error('Tài khoản này chưa được cấp quyền Giáo viên hoặc Quản trị viên.');
     }
     return profile;
   } catch (error) {
+    if (signedInUid && firebaseAuth.currentUser?.uid === signedInUid) {
+      await signOut(firebaseAuth).catch(() => {});
+    }
     throw new Error(mapFirebaseAuthError(error));
   }
 }
@@ -306,37 +313,12 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
 
 /** Lắng nghe thay đổi trạng thái đăng nhập từ Firebase Authentication */
 export function subscribeAuthState(
-  callback: (firebaseUser: User | null, profile: UserProfile | null) => void
+  callback: (firebaseUser: User | null) => void
 ): () => void {
   if (!isFirebaseConfigured || !auth) {
-    callback(null, null);
+    callback(null);
     return () => {};
   }
 
-  return onAuthStateChanged(auth, async (firebaseUser) => {
-    if (!firebaseUser) {
-      callback(null, null);
-      return;
-    }
-
-    try {
-      const profile = await fetchUserProfile(firebaseUser.uid);
-      if (profile) {
-        callback(firebaseUser, profile);
-        return;
-      }
-
-      const fallbackUsername = firebaseUser.email?.split('@')[0] || 'user';
-      callback(firebaseUser, {
-        uid: firebaseUser.uid,
-        username: fallbackUsername,
-        displayName: firebaseUser.displayName?.trim() || fallbackUsername,
-        phone: '',
-        role: 'student',
-      });
-    } catch (err) {
-      console.error('Lỗi tải hồ sơ người dùng:', err);
-      callback(firebaseUser, null);
-    }
-  });
+  return onAuthStateChanged(auth, callback);
 }

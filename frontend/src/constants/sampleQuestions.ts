@@ -1,4 +1,4 @@
-import { Question } from '../types/game';
+import type { Question } from '../types/game.js';
 
 const now = 1735689600000;
 

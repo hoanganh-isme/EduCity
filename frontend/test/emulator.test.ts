@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import handler from '../api/gameplay';
 import { firebaseAdmin } from '../server/firebaseAdmin';
 import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
@@ -11,6 +11,8 @@ import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
 const projectId = 'demo-educity';
 assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
 assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
+const artifactUrl = process.env.EDUCITY_GAMEPLAY_TEST_URL;
+if (artifactUrl) assert.match(artifactUrl, /^http:\/\/127\.0\.0\.1:\d+\/api\/gameplay$/);
 process.env.FIREBASE_PROJECT_ID = projectId;
 process.env.CRON_SECRET = 'test-only-cron-secret';
 const { db } = firebaseAdmin();
@@ -43,14 +45,22 @@ async function createAccount(name: string, role: 'student' | 'teacher' | 'admin'
   return account;
 }
 
-async function post(token: string, body: Record<string, unknown>, expected = 200) {
-  const response = await fetch(url, {
+async function post(token: string, body: Record<string, unknown>, expected = 200, endpoint = url) {
+  const response = await fetch(endpoint, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   const value = await response.json();
   assert.equal(response.status, expected, JSON.stringify(value));
   return value;
+}
+
+async function listen(api: typeof server) {
+  api.listen(0, '127.0.0.1');
+  await once(api, 'listening');
+  const address = api.address();
+  assert(address && typeof address !== 'string');
+  return `http://127.0.0.1:${address.port}/api/gameplay`;
 }
 
 before(async () => {
@@ -71,11 +81,63 @@ before(async () => {
   }
   bank.set(db.doc('exams/exam-1'), { lessonId: zone, isActive: true, title: 'Đề thử nghiệm', questionIds: ['qa', 'qb', 'qc'] });
   await bank.commit();
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert(address && typeof address !== 'string');
-  url = `http://127.0.0.1:${address.port}/api/gameplay`;
+  url = artifactUrl ?? await listen(server);
+});
+
+test('registration reserves the username bound to the signed-in account', async () => {
+  const client = rules.authenticatedContext('bound-user', { email: 'bound-test@login.educity.app' }).firestore();
+  const reservation = { uid: 'bound-user', createdAt: serverTimestamp() };
+  await assertSucceeds(setDoc(doc(client, 'usernames', 'bound-test'), reservation));
+  await assertFails(setDoc(doc(client, 'usernames', 'wrong-test'), reservation));
+});
+
+test('leaderboard returns a real rank outside the top ten and visits expose display data only', async () => {
+  const client = rules.authenticatedContext(other.localId).firestore();
+  await assertFails(getDoc(doc(client, 'students', student.localId)));
+  await assertSucceeds(getDoc(doc(client, 'students', other.localId)));
+
+  const batch = db.batch();
+  for (let index = 0; index < 12; index += 1) {
+    const id = `rank-fixture-${index}`;
+    batch.set(db.doc(`students/${id}`), { ...fixture(id), competitionScore: 6 });
+  }
+  const tiedAhead = `${other.localId}z`;
+  batch.set(db.doc(`students/${tiedAhead}`), { ...fixture(tiedAhead), competitionScore: 4 });
+  batch.update(db.doc(`students/${student.localId}`), { competitionScore: 5, inventory: { broom: 1 } });
+  batch.update(db.doc(`students/${other.localId}`), { competitionScore: 4 });
+  await batch.commit();
+  try {
+    const board = await post(other.idToken, { action: 'leaderboard' });
+    assert.equal(board.entries.length, 10);
+    assert.equal(board.rank, 15);
+    assert(board.entries.every((entry: Record<string, unknown>) => !('coins' in entry)));
+    const city = await post(other.idToken, { action: 'visit-city', targetId: student.localId });
+    assert.equal(city.id, student.localId);
+    assert.equal(city.competitionScore, 5);
+    for (const field of ['coins', 'diamonds', 'inventory', 'likedStudentIds']) assert(!(field in city));
+  } finally {
+    const reset = db.batch();
+    for (let index = 0; index < 12; index += 1) reset.delete(db.doc(`students/rank-fixture-${index}`));
+    reset.delete(db.doc(`students/${tiedAhead}`));
+    reset.set(db.doc(`students/${student.localId}`), fixture(student.localId));
+    reset.set(db.doc(`students/${other.localId}`), fixture(other.localId));
+    await reset.commit();
+  }
+});
+
+test('API reports a Firebase project mismatch as server configuration', async () => {
+  const previous = process.env.VITE_FIREBASE_PROJECT_ID;
+  // The native artifact runs in its own process, so this check needs an in-process handler.
+  const local = artifactUrl ? createServer(handler) : undefined;
+  process.env.VITE_FIREBASE_PROJECT_ID = 'demo-different-project';
+  try {
+    const response = await post(student.idToken, { action: 'leaderboard' }, 503, local ? await listen(local) : url);
+    assert.match(response.error, /Project ID/);
+  } finally {
+    if (previous === undefined) delete process.env.VITE_FIREBASE_PROJECT_ID;
+    else process.env.VITE_FIREBASE_PROJECT_ID = previous;
+    if (local?.listening) await new Promise<void>((resolve, reject) => local.close((error) => error ? reject(error) : resolve()));
+  }
 });
 
 after(async () => {
@@ -162,7 +224,7 @@ test('Firestore client permissions preserve registration and protect results, an
   await assertFails(getDoc(doc(owner, 'quiz_sessions', attempt.id)));
 });
 
-test('existing build and board actions commit a retry only once', async () => {
+test('build, upgrade and board actions commit a retry only once', async () => {
   const command = { action: 'city', kind: 'build', plotId: 'plot-1', buildingType: 'eco-park', requestId: 'build-1' };
   const [first, second] = await Promise.all([post(student.idToken, command), post(student.idToken, command)]);
   assert.equal(first.student.coins, 30);
@@ -171,6 +233,20 @@ test('existing build and board actions commit a retry only once', async () => {
   assert.equal(first.queued, true);
   const balanceAfterOrder = (await db.doc(`students/${student.localId}`).get()).get('coins');
   assert.equal(balanceAfterOrder, 30);
+  const built = await post(student.idToken, {
+    action: 'city', kind: 'accelerate', jobId: second.student.buildingJobs[0].id, requestId: 'finish-build-1',
+  });
+  assert.equal(built.student.buildings[0].level, 1);
+  const upgrade = {
+    action: 'city', kind: 'upgrade', plotId: 'plot-1', currency: 'diamonds',
+    expectedLevel: 1, requestId: 'upgrade-1',
+  };
+  const [upgraded, retry] = await Promise.all([post(student.idToken, upgrade), post(student.idToken, upgrade)]);
+  const tier = built.construction.tiers['eco-park'][1];
+  assert.equal(upgraded.student.buildings[0].level, 2);
+  assert.equal(retry.student.buildings[0].level, 2);
+  assert.equal(retry.student.diamonds, built.student.diamonds - tier.diamonds);
+  assert.equal(retry.student.competitionScore, built.student.competitionScore + tier.score);
   const roll = { action: 'city', kind: 'roll', requestId: 'roll-1', expectedBoardVersion: 0 };
   const played = await post(student.idToken, roll);
   const retried = await post(student.idToken, roll);
@@ -205,6 +281,27 @@ test('pollution, item purchase and cleanup are atomic and have student history',
   assert.equal(used.student.greenIndex, 61);
   const history = await post(other.idToken, { action: 'city-history' });
   assert.deepEqual(history.slice(0, 2).map((entry: { kind: string }) => entry.kind), ['use-item', 'buy']);
+
+  await ref.update({ greenIndex: 87, lastEnvironmentUpdateAt: Date.now(), inventory: { broom: 1, truck: 1 },
+    litter: { [zone]: 4, 'zone-lesson-2': 2 } });
+  const weak = { action: 'city', kind: 'use-item', itemId: 'broom', zoneId: zone, requestId: 'broom-too-weak' };
+  await post(other.idToken, weak, 409);
+  let snapshot = await ref.get();
+  assert.equal(snapshot.get('inventory.broom'), 1);
+  assert.equal(snapshot.get(`litter.${zone}`), 4);
+  const truck = { ...weak, itemId: 'truck', requestId: 'clear-high-tier-and-reach-100' };
+  await Promise.all([post(other.idToken, truck), post(other.idToken, truck)]);
+  snapshot = await ref.get();
+  assert.equal(snapshot.get('greenIndex'), 100);
+  assert.deepEqual(snapshot.get('litter'), {});
+  assert.equal(snapshot.get('inventory.truck'), 0);
+  const clean = await post(other.idToken, { action: 'city', kind: 'progress' });
+  assert.equal(clean.student.greenIndex, 100);
+  assert.deepEqual(clean.student.litter, {});
+  await ref.update({ lastEnvironmentUpdateAt: Date.now() - 61_000 });
+  const later = await post(other.idToken, { action: 'city', kind: 'progress' });
+  assert.equal(later.student.greenIndex, 98);
+  assert.deepEqual(Object.values(later.student.litter), [1]);
 });
 
 test('board challenge survives reload and pays only a correct answer once', async () => {
@@ -280,4 +377,45 @@ test('hint purchases survive reload, charge exactly once and keep first-answer a
   assert.equal(qa.correctAfterSupport, 1);
   const fallbackReport = await post(teacher.idToken, { ...filter, examId: '', lessonId: 'zone-lesson-7' });
   assert.deepEqual(fallbackReport.rows, []);
+});
+
+test('teacher-created lessons appear on student maps and retain active assignments when hidden', async () => {
+  const draft = { action: 'save-lesson', title: 'Bảo vệ hồ', shortLabel: 'Hồ nước', description: 'Quan sát hồ.',
+    active: true, order: 75, zone: 'lesson', topic: 'Khoa học', artType: 'bio', requestId: 'catalog-lake-1' };
+  await post(student.idToken, draft, 403);
+  await post(teacher.idToken, { ...draft, id: 'zone-lesson-2' }, 403);
+  const [created, retry] = await Promise.all([post(teacher.idToken, draft), post(teacher.idToken, draft)]);
+  assert.equal(created.id, retry.id);
+  const lessonId = created.id;
+  const lessons = await post(student.idToken, { action: 'lesson-catalog' });
+  assert(lessons.some((item: { id: string }) => item.id === lessonId));
+  const scopes = await post(teacher.idToken, { action: 'settings' });
+  assert(scopes.editableLessonIds.includes(lessonId));
+  await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-empty' }, 404);
+
+  const questions = db.batch();
+  for (let index = 0; index < 12; index += 1) {
+    questions.set(db.doc(`questions/custom-lake-${index}`), {
+      lessonId, zone: 'lesson', lessonTopic: 'Khoa học', prompt: `Câu hỏi hồ số ${index}`,
+      options: ['Đúng', 'Sai', 'C', 'D'], correctIndex: 0,
+    });
+  }
+  await questions.commit();
+  const first = await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-1' });
+  assert.equal(first.questions.length, 10);
+  assert.equal(first.title, draft.title);
+  await post(student.idToken, { action: 'submit', attemptId: first.attemptId });
+  const next = await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-2' });
+  const seen = new Set(first.questions.map(({ id }: { id: string }) => id));
+  assert.equal(next.questions.filter(({ id }: { id: string }) => !seen.has(id)).length, 2);
+  await post(teacher.idToken, { ...draft, id: lessonId, active: false, title: 'Bài đã ẩn' });
+  const visible = await post(student.idToken, { action: 'lesson-catalog' });
+  assert(!visible.some((item: { id: string }) => item.id === lessonId));
+  const resumed = await post(student.idToken, { action: 'resume' });
+  assert.equal(resumed.title, draft.title);
+  await post(student.idToken, { action: 'submit', attemptId: next.attemptId });
+  await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-hidden' }, 404);
+  const history = await post(student.idToken, { action: 'quiz-history', studentId: other.localId });
+  assert(history.some((row: { id: string }) => row.id === next.attemptId));
+  assert(history.every((row: Record<string, unknown>) => !('studentId' in row) && !('answers' in row)));
 });

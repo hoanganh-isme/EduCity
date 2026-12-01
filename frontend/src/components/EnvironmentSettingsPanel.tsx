@@ -10,13 +10,13 @@ const envFields: { key: keyof EnvironmentSettings; label: string; min: number; m
   { key: 'warningThreshold', label: 'Ngưỡng cảnh báo', min: 1, max: 100 },
   { key: 'severeThreshold', label: 'Ngưỡng giao nhiệm vụ vệ sinh', min: 0, max: 99 },
   { key: 'maxOfflineCycles', label: 'Giới hạn chu kỳ tích lũy', min: 1, max: 96 },
-  { key: 'maxLitterPerZone', label: 'Số rác tối đa mỗi khu vực', min: 1, max: 99 },
+  { key: 'maxLitterPerZone', label: 'Cấp rác tối đa mỗi khu vực', min: 1, max: 99 },
 ];
 const itemFields = [
   { key: 'coins', label: 'Giá xu', max: 100_000 },
   { key: 'diamonds', label: 'Giá kim cương', max: 1000 },
   { key: 'greenGain', label: 'Điểm Xanh nhận được', max: 100 },
-  { key: 'cleanupUnits', label: 'Số rác có thể dọn', max: 99 },
+  { key: 'cleanupUnits', label: 'Ngưỡng cấp dọn rác', max: 99 },
 ] as const;
 
 export function EnvironmentSettingsPanel() {

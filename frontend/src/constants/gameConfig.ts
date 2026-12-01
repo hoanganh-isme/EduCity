@@ -1,4 +1,4 @@
-import { BuildingCatalogItem, LessonTopic, QuestionZone } from '../types/game';
+import type { BuildingCatalogItem, LessonTopic, QuestionZone } from '../types/game.js';
 
 /** Hằng số luật chơi cốt lõi của EduCity MVP */
 export const GAME_RULES = {

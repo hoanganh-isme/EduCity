@@ -18,6 +18,10 @@ Hồ sơ cũ đọc được với các trường bổ sung tùy chọn. Điểm
 
 Tiến độ thi công được tính bằng hạn trên server và chốt khi ứng dụng mở hoặc thực hiện thao tác tiếp theo. Ô nhiễm được tính từ số chu kỳ đã qua, không cần tiến trình chạy liên tục cho từng học sinh. Scheduler tùy chọn cho chốt bài quiz khi trình duyệt đóng vẫn dùng kế hoạch Phase 1.
 
+Bảng xếp hạng và thăm đảo lấy dữ liệu hiển thị qua `/api/gameplay`. Firestore chỉ cho chủ hồ sơ và giáo viên hoặc quản trị viên đọc trực tiếp hồ sơ thành phố. Phát hành frontend và API mới trước hoặc cùng lúc cập nhật rules, sau đó tải lại các tab EduCity đang mở. Lượt thả tim đặt lại lúc 00:00 theo giờ Việt Nam. Hồ sơ cũ giữ số lượt đã ghi trong ngày đầu dùng bản cập nhật.
+
+Khi chạy Vite ở máy phát triển, có thể đặt `GOOGLE_APPLICATION_CREDENTIALS` trong `frontend/.env.local` trỏ tới tệp khóa trên máy. `FIREBASE_PROJECT_ID` của API cần khớp với `VITE_FIREBASE_PROJECT_ID` của frontend. Khóa Admin chỉ được nạp phía máy chủ.
+
 Trước khi rollback, kiểm tra các đơn dùng xu đang chờ, lượt thử thách còn mở và bài quiz đang dùng gợi ý. Chốt hoặc xử lý chúng bằng backend đang chạy, sau đó khôi phục frontend và rules theo cùng một đợt. Giữ hồ sơ, giao dịch và kết quả đã phát sinh.
 
 ## Kiểm thử

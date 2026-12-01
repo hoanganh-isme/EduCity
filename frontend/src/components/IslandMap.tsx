@@ -18,13 +18,15 @@ import {
   ISLAND_ZONES,
   IslandZoneMeta,
 } from '../constants/gameConfig';
-import { BuiltStructure, StudentProfile } from '../types/game';
+import { BuiltStructure, VisitCity } from '../types/game';
 import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld';
 import { playBuildSound, playCelebrationSound, playClickSound } from '../utils/soundEffects';
 import { PlotBuildingSvg, TrophyPodiumSvg, ZoneBuildingSvg } from './IslandArtwork';
+import { buildingSprite, Sprite } from '../game/sprites';
+import { useDialogFocus } from '../game/useDialogFocus';
 
 export interface IslandVisitMode {
-  target: StudentProfile;
+  target: VisitCity;
   hasLiked: boolean;
   heartsUsed: number;
   maxHearts: number;
@@ -52,6 +54,7 @@ interface IslandMapProps {
   onOpenCleanup: () => void;
   onOpenLeaderboard: () => void;
   onRefresh: () => void;
+  renderScene?: (openPlot: (plotId: string) => void) => React.ReactNode;
 }
 
 const coinButton = 'w-full rounded-lg bg-amber-100 p-2 text-xs font-bold text-amber-950 hover:bg-amber-200 disabled:opacity-50';
@@ -87,12 +90,14 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
     onOpenCleanup,
     onOpenLeaderboard,
     onRefresh,
+    renderScene,
   }) => {
     const [activePlotId, setActivePlotId] = useState<string | null>(null);
     const [buildingError, setBuildingError] = useState<string | null>(null);
     const [isBuilding, setIsBuilding] = useState(false);
     const [sendingHeart, setSendingHeart] = useState(false);
     const [floatingToast, setFloatingToast] = useState<string | null>(null);
+    const dialogFocus = useDialogFocus<HTMLDivElement>(Boolean(activePlotId && renderScene), () => { if (!isBuilding) setActivePlotId(null); });
 
     const displayedBuildings = visitMode ? visitMode.target.buildings : buildings;
     const displayedCompletedIds = visitMode
@@ -168,6 +173,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
         const queued = await onConstruction({ plotId: activePlotId, buildingType, expectedLevel, currency });
         playBuildSound();
         showToast(queued ? 'Công trình đã bắt đầu thi công.' : 'Đã hoàn thành công trình!');
+        if (renderScene && !queued) setActivePlotId(null);
       } catch (err) {
         setBuildingError(err instanceof Error ? err.message : 'Không thể cập nhật công trình.');
       } finally {
@@ -176,8 +182,11 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
     };
 
     return (
-      <div className="min-h-[calc(100vh-64px)] bg-gradient-to-b from-[#9c79c8] via-[#a683d3] to-[#8d68be] px-3 py-4 sm:px-6 sm:py-5">
-        <div className="mx-auto max-w-6xl space-y-4">
+      <div className={renderScene ? undefined : 'min-h-[calc(100vh-64px)] bg-gradient-to-b from-[#9c79c8] via-[#a683d3] to-[#8d68be] px-3 py-4 sm:px-6 sm:py-5'}>
+        {renderScene ? <>
+          {renderScene(handleOpenPlot)}
+          {visitMode && floatingToast && <span className="edu25d-map-toast" role="status">{floatingToast}</span>}
+        </> : <div className="mx-auto max-w-6xl space-y-4">
           {!visitMode && needsCleanup && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-rose-100 p-3 text-sm font-semibold text-rose-900">
             Nhiệm vụ vệ sinh: hãy dọn rác hoặc trồng cây để phục hồi chỉ số Xanh.
             <button type="button" onClick={onOpenCleanup} className="rounded-lg bg-rose-700 px-3 py-2 text-white">Mở túi đồ</button>
@@ -567,15 +576,16 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
               </div>
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* Modal Xây mới hoặc Nâng cấp công trình */}
         {activePlotId && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-            <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl animate-pop-in">
+            <div {...(renderScene ? dialogFocus : {})} role="dialog" aria-modal="true" aria-labelledby="construction-title"
+              className={renderScene ? 'edu25d-dialog max-w-lg' : 'max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl animate-pop-in'}>
               <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
-                  <h4 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+                  <h4 id="construction-title" className="flex items-center gap-2 text-base font-extrabold text-slate-900">
                     <Hammer className="h-4 w-4 text-emerald-600" />
                     {activeBuilt
                       ? `Quản lý công trình (${activePlotMeta?.label ?? ''})`
@@ -613,7 +623,11 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                       onClick={async () => {
                         setIsBuilding(true);
                         setBuildingError(null);
-                        try { await onAccelerate(activeJob.id); showToast('Đã hoàn thành công trình!'); }
+                        try {
+                          await onAccelerate(activeJob.id);
+                          showToast('Đã hoàn thành công trình!');
+                          if (renderScene) setActivePlotId(null);
+                        }
                         catch (error) { setBuildingError(error instanceof Error ? error.message : 'Không thể hoàn thành sớm.'); }
                         finally { setIsBuilding(false); }
                       }}>Hoàn thành sớm ({accelerationCost(activeJob, now)} 💎)</button>}
@@ -621,7 +635,8 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
               ) : activeBuilt ? (
                 <div className="space-y-3">
                   <div className="flex items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                    <PlotBuildingSvg buildingType={activeBuilt.buildingType} />
+                    {renderScene ? <Sprite asset={buildingSprite(activeBuilt.buildingType, activeBuilt.level)}
+                      style={{ width: 110, height: 88, objectFit: 'contain' }} /> : <PlotBuildingSvg buildingType={activeBuilt.buildingType} />}
                     <div>
                       <p className="font-extrabold text-emerald-950">{activeBuilt.name} · Lv.{activeBuilt.level}</p>
                       {activeTier && <p className="text-xs text-emerald-900">Khi hoàn thành: {signed(activeTier.greenDelta)} điểm Xanh · +{activeTier.score} Đồ Sộ</p>}
@@ -646,7 +661,8 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
                     const tier = construction.tiers[item.type][0];
                     return (
                       <article key={item.type} className="space-y-2 rounded-xl border border-slate-200 p-3">
-                        <h5 className="text-sm font-extrabold">{item.icon} {item.name}</h5>
+                        {renderScene && <div className="edu25d-build-preview"><Sprite asset={buildingSprite(item.type, 1)} /></div>}
+                        <h5 className="text-sm font-extrabold">{!renderScene && item.icon} {item.name}</h5>
                         <p className="text-xs text-slate-600">{signed(tier.greenDelta)} điểm Xanh · +{tier.score} Đồ Sộ</p>
                         <button type="button" className={coinButton} disabled={isBuilding || coins < tier.coins}
                           onClick={() => handleOrder(item.type, 0, 'coins')}>{tier.coins} xu · {formatDuration(tier.seconds)}</button>

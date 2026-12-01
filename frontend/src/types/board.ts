@@ -1,4 +1,4 @@
-import { DICE_BOARD_TILES } from '../constants/gameConfig';
+import { DICE_BOARD_TILES } from '../constants/gameConfig.js';
 
 export type BoardKind = 'coins' | 'diamond' | 'challenge' | 'pollution' | 'tree' | 'item' | 'event';
 

@@ -1,23 +1,25 @@
 import { createHash, randomInt } from 'node:crypto';
 import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
-import { GAME_RULES, ISLAND_ZONES } from '../src/constants/gameConfig';
-import { SAMPLE_QUESTIONS } from '../src/constants/sampleQuestions';
-import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome';
-import type { Question, QuizAttempt, StudentProfile } from '../src/types/game';
+import { GAME_RULES, ISLAND_ZONES, type IslandZoneMeta } from '../src/constants/gameConfig.js';
+import { SAMPLE_QUESTIONS } from '../src/constants/sampleQuestions.js';
+import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome.js';
+import type { Question, QuizAttempt, StudentProfile } from '../src/types/game.js';
 import {
   defaultQuizTiming, defaultHintPolicy, getQuizSeconds, MAX_QUIZ_SECONDS, MIN_QUIZ_SECONDS,
   type ActiveQuiz, type FinishedQuiz, type QuizDecision, type QuizSettingsView,
   type QuizTimingSettings, type TimedQuiz, type HintPolicy,
-} from '../src/types/timedQuiz';
+} from '../src/types/timedQuiz.js';
 import { currentWrongIndex, documentId, getHintOffer, gradeQuiz, grantHint, nextUnanswered, quizResumeIndex,
-  readQuestion, RequestError, setQuizDecision, type SessionQuestion } from './quizRules';
-import { builtinHints } from './builtinHints';
-import { HINT_PATH, readHintPolicy } from './hintSettings';
+  readQuestion, RequestError, setQuizDecision, type SessionQuestion } from './quizRules.js';
+import { builtinHints } from './builtinHints.js';
+import { HINT_PATH, readHintPolicy } from './hintSettings.js';
+import { isDefaultLesson, loadLessonCatalog, readCatalogLesson } from './lessonCatalog.js';
 
 interface QuizSession {
   status: 'started' | 'completed';
   uid: string;
   lessonId: string;
+  lesson?: Pick<IslandZoneMeta, 'title' | 'zone' | 'topic'>;
   examId?: string;
   questionSource?: 'firebase' | 'builtin';
   hintPolicy?: HintPolicy;
@@ -44,7 +46,6 @@ export interface Actor {
 const settingsPath = 'game_settings/quiz_timing';
 const pointerPath = (uid: string) => `quiz_active/${uid}`;
 const sessionPath = (id: string) => `quiz_sessions/${id}`;
-const lessonIds = ISLAND_ZONES.map((lesson) => lesson.id);
 
 function validSeconds(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= MIN_QUIZ_SECONDS && value <= MAX_QUIZ_SECONDS;
@@ -62,15 +63,14 @@ function readTiming(data: FirebaseFirestore.DocumentData | undefined): QuizTimin
   };
 }
 
-function zoneFor(lessonId: string) {
-  const zone = ISLAND_ZONES.find(({ id }) => id === lessonId);
-  if (!zone) throw new RequestError(404, 'Không tìm thấy khu vực bài học.');
-  return zone;
+function sessionLesson(session: QuizSession) {
+  return session.lesson ?? ISLAND_ZONES.find(({ id }) => id === session.lessonId)
+    ?? { title: 'Bài học', zone: 'lesson' as const };
 }
 
 function quizView(attemptId: string, session: QuizSession, now: number): ActiveQuiz {
   return {
-    status: 'started', attemptId, lessonId: session.lessonId, title: zoneFor(session.lessonId).title,
+    status: 'started', attemptId, lessonId: session.lessonId, title: sessionLesson(session).title,
     startedAt: session.startedAt, deadlineAt: session.deadlineAt, serverNow: now,
     questions: session.questions.map(({ id, prompt, options }) => ({ id, prompt, options })),
     decisions: session.decisions,
@@ -89,7 +89,7 @@ async function finalize(
   const studentRef = db.doc(`students/${session.uid}`);
   const student = (await tx.get(studentRef)).data() as StudentProfile | undefined;
   if (!student) throw new RequestError(404, 'Không tìm thấy hồ sơ học sinh.');
-  const zone = zoneFor(session.lessonId);
+  const zone = sessionLesson(session);
   const answers = gradeQuiz(session.questions, session.decisions);
   const outcome = computeQuizOutcome(answers.filter((answer) => answer.isCorrect).length, answers.length, student.greenIndex,
     answers.filter((answer) => answer.firstAnswerCorrect).length);
@@ -102,7 +102,7 @@ async function finalize(
   };
   const attempt: QuizAttempt = {
     id, studentId: session.uid, studentName: student.name, className: student.className,
-    zoneId: zone.id, zoneTitle: zone.title, zone: zone.zone, ...(zone.topic ? { topic: zone.topic } : {}),
+    zoneId: session.lessonId, zoneTitle: zone.title, zone: zone.zone, ...('topic' in zone && zone.topic ? { topic: zone.topic } : {}),
     lessonId: session.lessonId, ...(session.examId ? { examId: session.examId } : {}),
     answers, completedAt, startedAt: session.startedAt, deadlineAt: session.deadlineAt,
     durationSeconds, completionReason, status: 'completed', schemaVersion: 3,
@@ -112,14 +112,23 @@ async function finalize(
     coinsEarned: outcome.coinsEarned, scoreEarned: outcome.scoreEarned, diceTurnsEarned: outcome.diceTurnsEarned,
   };
   tx.create(db.doc(`quiz_attempts/${id}`), attempt);
-  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId), updatedAt: Math.max(now, (student.updatedAt ?? 0) + 1) });
+  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId, now), updatedAt: Math.max(now, (student.updatedAt ?? 0) + 1) });
   tx.update(db.doc(sessionPath(id)), { status: 'completed', completedAt, durationSeconds, result });
   if (pointer.get('sessionId') === id) tx.update(pointer.ref, { deadlineAt: FieldValue.delete() });
   return result;
 }
 
-async function selectQuestions(db: Firestore, tx: Transaction, lessonId: string, examId?: string) {
-  const zone = zoneFor(lessonId);
+function sampleQuestions(questions: SessionQuestion[], recent: ReadonlySet<string>) {
+  for (let i = questions.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    [questions[i], questions[j]] = [questions[j], questions[i]];
+  }
+  return questions.sort((a, b) => Number(recent.has(a.id)) - Number(recent.has(b.id)))
+    .slice(0, GAME_RULES.QUESTIONS_PER_SESSION);
+}
+
+async function selectQuestions(db: Firestore, tx: Transaction, zone: IslandZoneMeta, examId?: string, recent = new Set<string>()) {
+  const lessonId = zone.id;
   if (examId) {
     const exam = (await tx.get(db.doc(`exams/${examId}`))).data() as ExamDoc | undefined;
     if (!exam?.isActive || exam.lessonId !== lessonId || !Array.isArray(exam.questionIds) ||
@@ -156,6 +165,9 @@ async function selectQuestions(db: Firestore, tx: Transaction, lessonId: string,
   }
   collect(linked.docs);
   collect(pinned.docs);
+  if (!isDefaultLesson(lessonId)) {
+    return { questions: sampleQuestions([...pool.values()], recent), source: 'firebase' as const };
+  }
   let page = await tx.get(query.limit(100));
   collect(page.docs);
   while (!hasData && page.size === 100) {
@@ -168,24 +180,21 @@ async function selectQuestions(db: Firestore, tx: Transaction, lessonId: string,
     const result = readQuestion(question.id, { ...question, hintLevel1, hintLevel2 });
     return result ? [result] : [];
   });
-  for (let i = questions.length - 1; i > 0; i -= 1) {
-    const j = randomInt(i + 1);
-    [questions[i], questions[j]] = [questions[j], questions[i]];
-  }
-  return { questions: questions.slice(0, GAME_RULES.QUESTIONS_PER_SESSION),
+  return { questions: sampleQuestions(questions, recent),
     source: hasData ? 'firebase' as const : 'builtin' as const };
 }
 
 export async function previewQuizQuestions(db: Firestore, rawLessonId: unknown) {
-  const lessonId = zoneFor(documentId(rawLessonId)).id;
+  const lessonId = documentId(rawLessonId);
   return db.runTransaction(async (tx) => {
-    const { questions, source } = await selectQuestions(db, tx, lessonId);
+    const lesson = readCatalogLesson(lessonId, (await tx.get(db.doc(`lessons/${lessonId}`))).data(), true);
+    const { questions, source } = await selectQuestions(db, tx, lesson);
     return { questions, source, hintPolicy: readHintPolicy((await tx.get(db.doc(HINT_PATH))).data()) };
   });
 }
 
 export async function startQuiz(db: Firestore, uid: string, input: Record<string, unknown>): Promise<TimedQuiz> {
-  const lessonId = zoneFor(documentId(input.lessonId)).id;
+  const lessonId = documentId(input.lessonId);
   const examId = input.examId === undefined ? undefined : documentId(input.examId);
   const requestId = documentId(input.requestId);
   const id = createHash('sha256').update(JSON.stringify([uid, requestId])).digest('hex');
@@ -210,7 +219,12 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
     }
     const timing = readTiming((await tx.get(db.doc(settingsPath))).data());
     const hintPolicy = readHintPolicy((await tx.get(db.doc(HINT_PATH))).data());
-    const { questions, source } = await selectQuestions(db, tx, lessonId, examId);
+    const lesson = readCatalogLesson(lessonId, (await tx.get(db.doc(`lessons/${lessonId}`))).data());
+    const previousId = pointer.get('sessionId') as string | undefined;
+    const previous = !examId && previousId && previousId !== id
+      ? (await tx.get(db.doc(sessionPath(previousId)))).data() as QuizSession | undefined : undefined;
+    const recent = new Set(previous?.lessonId === lessonId ? previous.questions.map(({ id: questionId }) => questionId) : []);
+    const { questions, source } = await selectQuestions(db, tx, lesson, examId, recent);
     if (questions.length === 0) throw new RequestError(404, 'Chưa có câu hỏi phù hợp trong bài này.');
     if (Buffer.byteLength(JSON.stringify(questions), 'utf8') > 300_000) {
       throw new RequestError(422, 'Nội dung bộ câu hỏi vượt quá giới hạn lưu trữ.');
@@ -219,6 +233,7 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
     const deadlineAt = startedAt + getQuizSeconds(timing, lessonId, examId) * 1000;
     const session: QuizSession = {
       status: 'started', uid, lessonId, ...(examId ? { examId } : {}), startedAt, deadlineAt, questions,
+      lesson: { title: lesson.title, zone: lesson.zone, ...(lesson.topic ? { topic: lesson.topic } : {}) },
       questionSource: source, hintPolicy,
       decisions: questions.map(() => null),
     };
@@ -297,8 +312,10 @@ export async function finalizeExpiredQuizzes(db: Firestore) {
 
 export async function quizSettings(db: Firestore, actor: Actor): Promise<QuizSettingsView> {
   if (actor.role === 'student') throw new RequestError(403, 'Bạn không có quyền cấu hình thời gian.');
-  const [config, exams] = await Promise.all([db.doc(settingsPath).get(), db.collection('exams').limit(200).get()]);
-  const editableLessonIds = actor.role === 'admin' ? lessonIds : lessonIds.filter((id) => actor.managedLessonIds.includes(id));
+  const [config, exams, lessons] = await Promise.all([
+    db.doc(settingsPath).get(), db.collection('exams').limit(200).get(), loadLessonCatalog(db, actor),
+  ]);
+  const editableLessonIds = lessons.filter(({ editable }) => editable).map(({ id }) => id);
   return {
     timing: readTiming(config.data()),
     canEditDefault: actor.role === 'admin',
@@ -312,7 +329,8 @@ export async function quizSettings(db: Firestore, actor: Actor): Promise<QuizSet
 }
 
 export async function listQuizExams(db: Firestore, rawLessonId: unknown) {
-  const lessonId = zoneFor(documentId(rawLessonId)).id;
+  const lessonId = documentId(rawLessonId);
+  readCatalogLesson(lessonId, (await db.doc(`lessons/${lessonId}`).get()).data());
   const snapshot = await db.collection('exams').where('lessonId', '==', lessonId).limit(200).get();
   return snapshot.docs.flatMap((doc) => {
     const exam = doc.data() as ExamDoc;
@@ -336,7 +354,8 @@ export async function saveQuizSetting(db: Firestore, actor: Actor, input: Record
       if (validSeconds(seconds)) timing.defaultSeconds = seconds;
     } else {
       const lessonId = scope === 'lesson' ? id : (await tx.get(db.doc(`exams/${id}`))).get('lessonId');
-      if (!lessonIds.includes(lessonId)) throw new RequestError(404, 'Không tìm thấy bài học hoặc đề.');
+      if (typeof lessonId !== 'string') throw new RequestError(404, 'Không tìm thấy bài học hoặc đề.');
+      readCatalogLesson(lessonId, (await tx.get(db.doc(`lessons/${documentId(lessonId)}`))).data(), true);
       if (actor.role === 'teacher' && !actor.managedLessonIds.includes(lessonId)) {
         throw new RequestError(403, 'Bạn chưa được phân công bài học này.');
       }

@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "tsx --test test/quiz.test.ts",
     "test:emulator": "tsx --test test/emulator.test.ts",
+    "test:artifact": "node test/serve-gameplay-artifact.mjs",
     "test:browser": "tsx --test test/browser.test.ts",
-    "typecheck": "tsc --noEmit"
+    "test:graphics": "tsx --test test/graphics.test.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json"
   },
   "dependencies": {
     "educity-monorepo": "file:..",

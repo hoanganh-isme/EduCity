@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Pencil, PlusCircle, X } from 'lucide-react';
-import { ISLAND_ZONES } from '../constants/gameConfig';
+import type { IslandZoneMeta } from '../constants/gameConfig';
 import { createQuestion, updateQuestion } from '../services/questionService';
 import { LessonTopic, Question, QuestionDifficulty, QuestionZone } from '../types/game';
 
 interface TeacherQuestionModalProps {
+  lessons: IslandZoneMeta[];
   initialQuestion?: Question | null;
   onSaved?: () => void;
   onClose: () => void;
@@ -12,7 +13,7 @@ interface TeacherQuestionModalProps {
 
 /** Form dành cho Giáo viên/Admin thêm mới hoặc chỉnh sửa câu hỏi */
 export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.memo(
-  ({ initialQuestion, onSaved, onClose }) => {
+  ({ initialQuestion, lessons, onSaved, onClose }) => {
     const isEdit = Boolean(initialQuestion);
     const [zone, setZone] = useState<QuestionZone>(initialQuestion?.zone ?? 'lesson');
     const [zoneId, setZoneId] = useState<string>(initialQuestion?.lessonId ?? initialQuestion?.zoneId ?? '');
@@ -140,11 +141,19 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
                 </span>
                 <select
                   value={zoneId}
-                  onChange={(e) => setZoneId(e.target.value)}
+                  onChange={(event) => {
+                    const id = event.target.value;
+                    setZoneId(id);
+                    const linked = lessons.find((lesson) => lesson.id === id);
+                    if (linked) {
+                      setZone(linked.zone);
+                      if (linked.topic) setLessonTopic(linked.topic);
+                    }
+                  }}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium"
                 >
                   <option value="">Dùng chung theo khu vực / chủ đề</option>
-                  {ISLAND_ZONES.map((z) => (
+                  {lessons.map((z) => (
                     <option key={z.id} value={z.id}>
                       {z.shortLabel} ({z.badge})
                     </option>

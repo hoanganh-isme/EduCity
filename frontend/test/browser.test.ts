@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 import { firebaseAdmin } from '../server/firebaseAdmin';
 import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
 
-test('mobile gameplay covers quiz reload, hints, construction, cleanup and a board challenge', { timeout: 90_000 }, async () => {
+test('mobile account and gameplay flows work with Firebase Auth and Firestore', { timeout: 100_000 }, async () => {
   assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
   assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
   Object.assign(process.env, {
@@ -51,7 +51,7 @@ test('mobile gameplay covers quiz reload, hints, construction, cleanup and a boa
     const browser = await chromium.launch({ executablePath, headless: true });
     try {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-      await page.goto(base);
+      await page.goto(new URL('?graphics=classic', base).href);
       await page.getByLabel(/Tên tài khoản/).fill(username);
       await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
       await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
@@ -104,18 +104,18 @@ test('mobile gameplay covers quiz reload, hints, construction, cleanup and a boa
       }
       assert(timedOut, 'Quiz should auto-submit while its dialog is closed.');
 
-      await db.doc(`students/${uid}`).update({ coins: 150, diamonds: 5, greenIndex: 40, diceTurns: 2, litter: { [zone]: 2 } });
+      await db.doc(`students/${uid}`).update({ coins: 150, diamonds: 8, greenIndex: 40, diceTurns: 2, litter: { [zone]: 2 } });
       await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
       await page.getByText('40% Xanh', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Cửa hàng & Túi đồ' }).click();
       const shop = page.getByRole('dialog', { name: 'Vật phẩm môi trường' });
-      await shop.getByRole('article').filter({ hasText: 'Chổi quét rác' }).getByRole('button', { name: 'Mua 2 💎' }).click();
+      await shop.getByRole('article').filter({ hasText: 'Bộ dụng cụ nhặt rác' }).getByRole('button', { name: 'Mua 5 💎' }).click();
       await shop.getByText('Vật phẩm đã vào túi đồ.').waitFor();
       await shop.getByRole('button', { name: 'Túi đồ' }).click();
       await shop.getByRole('button', { name: 'Dọn rác' }).click();
       await shop.getByText('Đã sử dụng vật phẩm.').waitFor();
       await shop.getByRole('button', { name: 'Đóng' }).click();
-      assert.equal((await db.doc(`students/${uid}`).get()).get(`litter.${zone}`), 1);
+      assert.equal((await db.doc(`students/${uid}`).get()).get(`litter.${zone}`), 0);
 
       await page.getByRole('button', { name: 'Xây #1', exact: true }).click();
       await page.getByRole('button', { name: /30 xu · 1 phút/ }).click();
@@ -130,6 +130,38 @@ test('mobile gameplay covers quiz reload, hints, construction, cleanup and a boa
       await page.getByRole('heading', { name: 'Thử thách môi trường' }).waitFor();
       await page.getByRole('button', { name: 'Chọn tái chế' }).click();
       await page.getByText('Đúng rồi! Đã nhận thưởng thử thách.').waitFor();
+
+      const signup = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      const newUsername = `signup-${now}`;
+      await signup.goto(base);
+      await signup.getByRole('button', { name: 'Đăng ký', exact: true }).click();
+      await signup.getByLabel(/Tên tài khoản/).fill(newUsername);
+      await signup.getByLabel('Tên người dùng').fill('Thành phố mới');
+      await signup.getByLabel('Số điện thoại').fill('0900000000');
+      await signup.getByLabel('Mật khẩu', { exact: true }).fill(password);
+      await signup.getByLabel('Nhập lại mật khẩu').fill(password);
+      await signup.getByRole('button', { name: 'Đăng ký', exact: true }).click();
+      await signup.locator('[data-lesson-site="zone-lesson-6"]').waitFor();
+      const account = await auth.getUserByEmail(`${newUsername}@login.educity.app`);
+      const [newUser, newCity] = await db.getAll(db.doc(`users/${account.uid}`), db.doc(`students/${account.uid}`));
+      assert.equal(newUser.get('role'), 'student');
+      assert.equal(newCity.get('name'), 'Thành phố mới');
+
+      const oldAdmin = await auth.createUser({ email: 'admin@login.educity.app', password });
+      await db.doc(`users/${oldAdmin.uid}`).set({ role: 'admin', username: 'admin' });
+      await auth.deleteUser(oldAdmin.uid);
+      const newAdmin = await auth.createUser({ email: 'admin@login.educity.app', password });
+      const staff = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await staff.goto(base);
+      await staff.getByRole('button', { name: 'Chuyển sang trang đăng nhập Giáo viên' }).click();
+      await staff.getByLabel(/Tên tài khoản/).fill('admin');
+      await staff.getByLabel('Mật khẩu', { exact: true }).fill(password);
+      const staffLogin = staff.getByRole('button', { name: 'Đăng nhập trang Giáo viên' });
+      await staffLogin.click();
+      await staff.getByText('Tài khoản này chưa được cấp quyền Giáo viên hoặc Quản trị viên.').waitFor();
+      await db.doc(`users/${newAdmin.uid}`).set({ role: 'admin', username: 'admin' });
+      await staffLogin.click();
+      await staff.getByRole('button', { name: /Ngân hàng câu hỏi/ }).waitFor();
     } finally {
       await browser.close();
     }

@@ -30,13 +30,16 @@ import { isOfficialAttempt } from '../services/questionReport';
 import { BoardSettingsPanel } from './BoardSettingsPanel';
 import { CitySettingsPanel } from './CitySettingsPanel';
 import { useAuth } from '../contexts/AuthContext';
+import { lessonCatalogApi } from '../services/gameplayApi';
+import type { CatalogLesson } from '../types/lessonCatalog';
+import { LessonCatalogPanel } from './LessonCatalogPanel';
 
 interface TeacherDashboardProps {
   onLaunchStudentPreview: () => void;
   onExitToRoleSelect: () => void;
 }
 
-type TeacherTab = 'stats' | 'questions' | 'attempts' | 'settings' | 'question-report';
+type TeacherTab = 'stats' | 'questions' | 'attempts' | 'settings' | 'question-report' | 'lessons';
 
 export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   onLaunchStudentPreview,
@@ -49,6 +52,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [catalog, setCatalog] = useState<CatalogLesson[] | null>(null);
+  const [catalogError, setCatalogError] = useState('');
+  const lessons = catalog ?? ISLAND_ZONES;
+  const refreshCatalog = useCallback(async () => {
+    setCatalog(await lessonCatalogApi.load());
+    setCatalogError('');
+  }, []);
 
   // Bộ lọc ngân hàng câu hỏi
   const [searchTerm, setSearchTerm] = useState('');
@@ -87,7 +97,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
   useEffect(() => {
     loadAllData();
-  }, [loadAllData]);
+    void refreshCatalog().catch((error: unknown) => setCatalogError(error instanceof Error ? error.message : 'Chưa tải được bài học.'));
+  }, [loadAllData, refreshCatalog]);
 
   const officialAttempts = useMemo(() => attempts.filter(isOfficialAttempt), [attempts]);
 
@@ -107,7 +118,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
   // Thống kê theo từng khu vực bài học
   const zoneBreakdown = useMemo(() => {
-    return ISLAND_ZONES.map((z) => {
+    return lessons.map((z) => {
       const matching = officialAttempts.filter((a) => a.zoneId === z.id);
       const qTotal = matching.reduce((acc, a) => acc + a.totalQuestions, 0);
       const qCorrect = matching.reduce((acc, a) => acc + a.correctCount, 0);
@@ -120,7 +131,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         accuracy,
       };
     });
-  }, [officialAttempts]);
+  }, [lessons, officialAttempts]);
 
   const filteredQuestions = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
@@ -161,7 +172,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-xs">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-sm">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
@@ -273,6 +284,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             className={`rounded-xl px-4 py-2 text-xs font-extrabold ${activeTab === 'settings' ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
             Cấu hình trò chơi
           </button>
+          <button type="button" onClick={() => setActiveTab('lessons')} aria-pressed={activeTab === 'lessons'}
+            className="rounded-xl bg-emerald-100 px-4 py-2 text-xs font-extrabold text-emerald-900 aria-pressed:bg-emerald-700 aria-pressed:text-white">Bài học</button>
           <button type="button" onClick={() => setActiveTab('question-report')} aria-pressed={activeTab === 'question-report'}
             className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-extrabold aria-pressed:bg-violet-600 aria-pressed:text-white">Câu hỏi hay sai</button>
         </div>
@@ -280,9 +293,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
       <main className="mx-auto max-w-7xl px-4 py-6">
         {loadError && activeTab !== 'settings' && <p role="alert" className="mb-4 text-sm text-rose-800">Không tải được dữ liệu. {loadError}</p>}
-        {activeTab === 'settings' && <div className="grid gap-4 lg:grid-cols-2"><QuizTimingSettings />{user?.role === 'admin' && <><CitySettingsPanel /><EnvironmentSettingsPanel /><BoardSettingsPanel /><HintSettingsPanel /></>}</div>}
+        {activeTab === 'settings' && <div className="grid gap-4 lg:grid-cols-2"><QuizTimingSettings lessons={lessons} />{user?.role === 'admin' && <><CitySettingsPanel /><EnvironmentSettingsPanel /><BoardSettingsPanel /><HintSettingsPanel /></>}</div>}
+        {activeTab === 'lessons' && (catalog ? <LessonCatalogPanel lessons={catalog} onSaved={refreshCatalog} />
+          : catalogError ? <p role="alert" className="p-4 text-sm text-rose-800">{catalogError}</p> : <p role="status">Đang tải bài học…</p>)}
         {/* TAB 1: THỐNG KÊ & HỌC SINH */}
-        {activeTab === 'question-report' && <QuestionReportPanel students={students} />}
+        {activeTab === 'question-report' && <QuestionReportPanel students={students} lessons={lessons} />}
         {activeTab === 'stats' && (
           <div className="space-y-6">
             {/* KPI Cards */}
@@ -396,7 +411,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                         <td className="px-4 py-3 font-bold text-slate-900">{s.name}</td>
                         <td className="px-4 py-3 text-slate-600">{s.className}</td>
                         <td className="px-4 py-3 font-semibold text-sky-700">
-                          {s.completedZoneIds?.length ?? 0}/{ISLAND_ZONES.length} bài
+                          {lessons.filter(({ id }) => s.completedZoneIds?.includes(id)).length}/{lessons.length} bài
                         </td>
                         <td className="px-4 py-3 text-slate-700">{s.buildings.length} công trình</td>
                         <td className="px-4 py-3">
@@ -733,6 +748,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
       {showQuestionModal && (
         <TeacherQuestionModal
+          lessons={lessons}
           initialQuestion={editingQuestion}
           onSaved={loadAllData}
           onClose={() => {

@@ -15,11 +15,19 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['teacher', 'admin'];
     }
 
+    function ownsUsername(username) {
+      return username is string
+        && username.matches('^[a-z0-9._-]{3,32}$')
+        && username != 'admin'
+        && request.auth.token.email == username + '@login.educity.app';
+    }
+
     // Kiểm tra username duy nhất (cho phép get từng document để kiểm tra trùng, cấm list toàn bộ)
     match /usernames/{username} {
       allow get: if true;
       allow list: if false;
       allow create: if isSignedIn()
+        && ownsUsername(username)
         && !exists(/databases/$(database)/documents/usernames/$(username))
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.keys().hasOnly(['uid', 'createdAt']);
@@ -31,6 +39,7 @@ service cloud.firestore {
       allow get: if isOwner(uid) || isStaff();
       allow list: if isStaff();
       allow create: if isOwner(uid)
+        && ownsUsername(request.resource.data.username)
         && request.resource.data.role == 'student'
         && request.resource.data.keys().hasOnly([
           'username',
@@ -51,9 +60,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Hồ sơ học sinh (đọc được khi đã đăng nhập để hiển thị Bảng xếp hạng & Thăm đảo bạn học)
+    // API trả dữ liệu rút gọn cho bảng xếp hạng và thăm đảo.
     match /students/{studentId} {
-      allow read: if isSignedIn();
+      allow get: if isOwner(studentId) || isStaff();
+      allow list: if isStaff();
       allow create: if isOwner(studentId)
         && request.resource.data.id == request.auth.uid
         && request.resource.data.keys().hasOnly([

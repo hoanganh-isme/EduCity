@@ -1,13 +1,16 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { cityAction, cityHistory } from '../server/city';
-import { BOARD_PATH, readBoard, saveBoard } from '../server/boardSettings';
-import { HINT_PATH, readHintPolicy, saveHintPolicy } from '../server/hintSettings';
-import { questionAnalytics } from '../server/questionAnalytics';
-import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop, saveConstruction, saveEnvironment, saveShopItem } from '../server/citySettings';
-import { firebaseAdmin } from '../server/firebaseAdmin';
-import { RequestError } from '../server/quizRules';
-import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, previewQuizQuestions, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz';
+import { cityAction, cityHistory } from '../server/city.js';
+import { BOARD_PATH, readBoard, saveBoard } from '../server/boardSettings.js';
+import { HINT_PATH, readHintPolicy, saveHintPolicy } from '../server/hintSettings.js';
+import { questionAnalytics } from '../server/questionAnalytics.js';
+import { leaderboard, visitCity } from '../server/leaderboard.js';
+import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop, saveConstruction, saveEnvironment, saveShopItem } from '../server/citySettings.js';
+import { firebaseAdmin, FirebaseAdminConfigurationError } from '../server/firebaseAdmin.js';
+import { RequestError } from '../server/quizRules.js';
+import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, previewQuizQuestions, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz.js';
+import { loadLessonCatalog, saveCatalogLesson } from '../server/lessonCatalog.js';
+import type { StudentQuizHistory } from '../src/types/lessonCatalog.js';
 
 async function bodyFrom(req: IncomingMessage & { body?: unknown }): Promise<Record<string, unknown>> {
   if (Number(req.headers['content-length']) > 8192) throw new RequestError(413, 'Yêu cầu quá lớn.');
@@ -54,7 +57,10 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     const token = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
     if (!token) throw new RequestError(401, 'Hãy đăng nhập để tiếp tục.');
     const { auth, db } = firebaseAdmin();
-    const decoded = await auth.verifyIdToken(token).catch(() => { throw new RequestError(401, 'Phiên đăng nhập không hợp lệ.'); });
+    const decoded = await auth.verifyIdToken(token).catch((error: unknown) => {
+      if (error instanceof Error && 'code' in error && error.code === 'auth/invalid-credential') throw error;
+      throw new RequestError(401, 'Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.');
+    });
     const user = (await db.doc(`users/${decoded.uid}`).get()).data();
     if (!user || !['student', 'teacher', 'admin'].includes(user.role)) {
       throw new RequestError(403, 'Tài khoản chưa được cấp quyền.');
@@ -64,6 +70,10 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       managedLessonIds: Array.isArray(user.managedLessonIds) ? user.managedLessonIds : [],
     };
     const input = await bodyFrom(req);
+    if (input.action === 'lesson-catalog') return send(res, 200, await loadLessonCatalog(db, actor));
+    if (input.action === 'save-lesson') return send(res, 200, await saveCatalogLesson(db, actor, input));
+    if (input.action === 'leaderboard') return send(res, 200, await leaderboard(db, actor.uid, actor.role === 'student'));
+    if (input.action === 'visit-city') return send(res, 200, await visitCity(db, input.targetId));
     if (input.action === 'question-report') {
       if (actor.role === 'student') throw new RequestError(403, 'Báo cáo chỉ dành cho giáo viên.');
       return send(res, 200, await questionAnalytics(db, input));
@@ -97,6 +107,13 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     if (input.action === 'save-setting') return send(res, 200, await saveQuizSetting(db, actor, input));
     if (actor.role !== 'student') throw new RequestError(403, 'Thao tác chỉ dành cho học sinh.');
     switch (input.action) {
+      case 'quiz-history': {
+        const snapshot = await db.collection('quiz_attempts').where('studentId', '==', actor.uid)
+          .orderBy('completedAt', 'desc').limit(30)
+          .select('zoneTitle', 'completedAt', 'correctCount', 'totalQuestions', 'coinsEarned', 'questionSource').get();
+        const rows = snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id }) as StudentQuizHistory);
+        return send(res, 200, rows);
+      }
       case 'exams': return send(res, 200, await listQuizExams(db, input.lessonId));
       case 'start': return send(res, 200, await startQuiz(db, actor.uid, input));
       case 'resume':
@@ -110,7 +127,14 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       default: throw new RequestError(400, 'Thao tác không hợp lệ.');
     }
   } catch (error) {
+    if (error instanceof FirebaseAdminConfigurationError) {
+      return send(res, 503, { error: error.message });
+    }
     if (!(error instanceof RequestError)) console.error('Gameplay request failed', error);
+    if (error instanceof Error && (/could not load the default credentials/i.test(error.message) ||
+      ('code' in error && (error.code === 'auth/invalid-credential' || error.code === 16)))) {
+      return send(res, 503, { error: 'Máy chủ chưa có thông tin xác thực Firebase Admin hợp lệ.' });
+    }
     send(res, error instanceof RequestError ? error.status : 500, {
       error: error instanceof RequestError ? error.message : 'Máy chủ tạm thời không xử lý được yêu cầu.',
     });

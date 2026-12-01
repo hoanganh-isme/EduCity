@@ -1,6 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import { defaultHintPolicy, type HintPolicy } from '../src/types/timedQuiz';
-import { integer } from './citySettings';
+import { defaultHintPolicy, type HintPolicy } from '../src/types/timedQuiz.js';
+import { integer } from './citySettings.js';
 
 export const HINT_PATH = 'game_settings/hints';
 
