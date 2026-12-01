@@ -1,5 +1,6 @@
 import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import type { LeaderboardEntry, StudentProfile, VisitCity } from '../src/types/game.js';
+import { visibleLitter } from '../src/types/environment.js';
 import { documentId, RequestError } from './quizRules.js';
 
 function publicIdentity(id: string, student: Partial<StudentProfile>) {
@@ -40,7 +41,7 @@ export async function visitCity(db: Firestore, target: unknown): Promise<VisitCi
     ...publicIdentity(id, student),
     buildings: student.buildings ?? [],
     completedZoneIds: student.completedZoneIds ?? [],
-    litter: student.litter ?? {},
+    litter: visibleLitter(student),
     plantedTrees: student.plantedTrees ?? {},
   };
 }

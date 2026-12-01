@@ -1,24 +1,24 @@
 import { GAME_RULES, ISLAND_ZONES } from '../constants/gameConfig.js';
-import { clampGreen } from './construction.js';
 import { addInventory } from './environment.js';
 import { noBoardEffect, type BoardChallenge, type BoardEffect, type BoardRoll, type BoardSettings, type ChallengeSetting } from '../types/board.js';
-import type { EnvironmentSettings } from '../types/environment.js';
+import { greenStatusPatch, visibleLitter, type EnvironmentSettings } from '../types/environment.js';
 import type { StudentProfile } from '../types/game.js';
 
-export function boardReward(city: StudentProfile, reward: BoardEffect, environment: EnvironmentSettings) {
+function boardReward(city: StudentProfile, reward: BoardEffect, environment: EnvironmentSettings, now: number) {
   const zone = ISLAND_ZONES[(city.boardPosition ?? 0) % ISLAND_ZONES.length];
+  const litter = visibleLitter(city);
   const updated = {
     ...city, coins: city.coins + reward.coins,
     diamonds: (city.diamonds ?? GAME_RULES.INITIAL_DIAMONDS) + reward.diamonds,
-    greenIndex: clampGreen(city.greenIndex + reward.greenDelta),
-    ...(reward.greenDelta < 0 ? { litter: { ...city.litter, [zone.id]:
-      Math.min(environment.maxLitterPerZone, (city.litter?.[zone.id] ?? 0) + 1) } } : {}),
+    ...greenStatusPatch(city, reward.greenDelta, now),
+    ...(reward.greenDelta < 0 ? { litter: { ...litter, [zone.id]:
+      Math.min(environment.maxLitterPerZone, (litter[zone.id] ?? 0) + 1) } } : {}),
   };
   return reward.itemId ? addInventory(updated, reward.itemId) : updated;
 }
 
 export function rollBoard(city: StudentProfile, settings: BoardSettings, environment: EnvironmentSettings, id: string,
-  randomIndex: (size: number) => number) {
+  randomIndex: (size: number) => number, now: number) {
   if (city.diceTurns <= 0) throw new Error('Bạn đã hết lượt tung xúc xắc.');
   if (city.boardChallenge) throw new Error('Hãy hoàn thành thử thách đang mở trước.');
   const roll = randomIndex(6) + 1;
@@ -47,7 +47,7 @@ export function rollBoard(city: StudentProfile, settings: BoardSettings, environ
   }
   const landed = { ...city, diceTurns: city.diceTurns - 1, boardPosition: end,
     boardVersion: (city.boardVersion ?? 0) + 1, boardChallenge: challengeView };
-  const updated = boardReward(landed, reward, environment);
+  const updated = boardReward(landed, reward, environment, now);
   const description = [reward.coins ? `+${reward.coins} xu` : '', reward.diamonds ? `+${reward.diamonds} 💎` : '',
     reward.greenDelta ? `${reward.greenDelta > 0 ? '+' : ''}${reward.greenDelta} điểm Xanh` : '',
     reward.itemId ? 'Có vật phẩm mới trong túi' : ''].filter(Boolean).join(' · ');
@@ -58,12 +58,12 @@ export function rollBoard(city: StudentProfile, settings: BoardSettings, environ
   return { student: updated, result, challenge };
 }
 
-export function answerBoard(city: StudentProfile, challenge: ChallengeSetting, choice: unknown, environment: EnvironmentSettings) {
+export function answerBoard(city: StudentProfile, challenge: ChallengeSetting, choice: unknown, environment: EnvironmentSettings, now: number) {
   if (choice !== null && (typeof choice !== 'number' || !Number.isInteger(choice) || choice < 0 || choice >= challenge.options.length)) {
     throw new Error('Lựa chọn không hợp lệ.');
   }
   const correct = choice === challenge.correctIndex;
   const closed = { ...city, boardChallenge: null };
-  return { student: correct ? boardReward(closed, challenge.reward, environment) : closed, correct,
+  return { student: correct ? boardReward(closed, challenge.reward, environment, now) : closed, correct,
     answer: challenge.options[challenge.correctIndex] };
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gradeQuiz, setQuizDecision, type SessionQuestion } from '../server/quizRules';
-import { computeQuizOutcome } from '../src/services/quizOutcome';
+import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome';
 import { defaultQuizTiming, getQuizSeconds, secondsUntilDeadline } from '../src/types/timedQuiz';
 import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction';
 import { accelerationCost, defaultConstruction } from '../src/types/cityWorld';
@@ -100,8 +100,35 @@ test('offline pollution is capped, consumed once, and cleanup consumes one purch
   const purchased = buyShopItem(polluted, defaultShop[0], 'coins');
   assert.equal(purchased.coins, 0);
   assert.throws(() => buyShopItem(purchased, defaultShop[0], 'coins'));
-  const clean = useShopItem(purchased, defaultShop[0], 'zone-lesson-1');
+  const clean = useShopItem(purchased, defaultShop[0], 'zone-lesson-1', defaultShop, 600_000);
   assert.equal(clean.litter?.['zone-lesson-1'], 0);
   assert.equal(clean.inventory?.broom, 0);
   assert.equal(clean.greenIndex, 61);
+});
+
+test('cleanup requires enough power, clears the pile, and restarts pollution after 100% Green', () => {
+  const [broom, kit, truck] = defaultShop;
+  const zone = 'zone-lesson-1';
+  const polluted = { ...city, greenIndex: 70, litter: { [zone]: 3, 'zone-lesson-2': 1 },
+    inventory: { broom: 2, 'cleanup-kit': 1, truck: 1 } };
+  assert.throws(() => useShopItem(polluted, broom, zone, defaultShop, 5000), /Rác cấp 3/);
+  const cleaned = useShopItem(polluted, kit, zone, defaultShop, 5000);
+  assert.equal(cleaned.litter?.[zone], 0);
+  assert.equal(cleaned.litter?.['zone-lesson-2'], 1);
+  assert.equal(cleaned.inventory?.['cleanup-kit'], 0);
+  assert.equal(cleaned.inventory?.broom, 2);
+  const heavy = { ...cleaned, greenIndex: 89, litter: { [zone]: 12, 'zone-lesson-2': 5 }, lastEnvironmentUpdateAt: 0 };
+  const wholeIsland = useShopItem(heavy, truck, zone, defaultShop, 59_999);
+  assert.equal(wholeIsland.greenIndex, 100);
+  assert.deepEqual(wholeIsland.litter, {});
+  assert.equal(wholeIsland.lastEnvironmentUpdateAt, 59_999);
+  const config = { ...defaultEnvironment, cycleMinutes: 1 };
+  assert.equal(settleEnvironment(wholeIsland, config, 119_998), wholeIsland);
+  const nextCycle = settleEnvironment(wholeIsland, config, 119_999);
+  assert.equal(nextCycle.greenIndex, 98);
+  assert.equal(nextCycle.litter?.[zone], 1);
+  assert.deepEqual(settleEnvironment({ ...heavy, greenIndex: 100 }, config, 120_000).litter, {});
+  assert.deepEqual(settleEnvironment(wholeIsland, { ...config, greenLoss: 0 }, 119_999).litter, {});
+  const quizReward = computeQuizOutcome(3, 3, 98);
+  assert.deepEqual(quizStudentPatch({ ...heavy, greenIndex: 98 }, quizReward, zone, 120_000).litter, {});
 });

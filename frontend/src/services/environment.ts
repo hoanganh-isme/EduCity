@@ -1,10 +1,12 @@
 import { GAME_RULES, ISLAND_ZONES } from '../constants/gameConfig.js';
-import { clampGreen, spend } from './construction.js';
+import { spend } from './construction.js';
 import type { Currency } from '../types/cityWorld.js';
-import type { EnvironmentSettings, ShopItem } from '../types/environment.js';
+import { clampGreen, cleanupLimit, greenStatusPatch, visibleLitter, type EnvironmentSettings, type ShopItem } from '../types/environment.js';
 import type { StudentProfile } from '../types/game.js';
 
 export function settleEnvironment(city: StudentProfile, settings: EnvironmentSettings, now: number): StudentProfile {
+  const green = greenStatusPatch(city, 0, now);
+  if (green.litter) return { ...city, ...green };
   if (city.lastEnvironmentUpdateAt === undefined) {
     return { ...city, lastEnvironmentUpdateAt: now };
   }
@@ -14,14 +16,15 @@ export function settleEnvironment(city: StudentProfile, settings: EnvironmentSet
   const applied = Math.min(elapsed, settings.maxOfflineCycles);
   const cursor = city.pollutionCursor ?? 0;
   const litter = { ...city.litter };
-  for (let i = 0; i < applied; i += 1) {
+  const greenIndex = clampGreen(city.greenIndex - applied * settings.greenLoss);
+  for (let i = 0; greenIndex < 100 && i < applied; i += 1) {
     const { id } = ISLAND_ZONES[(cursor + i) % ISLAND_ZONES.length];
     litter[id] = Math.min(settings.maxLitterPerZone, (litter[id] ?? 0) + 1);
   }
   return {
     ...city, litter, pollutionCursor: (cursor + elapsed) % ISLAND_ZONES.length,
     lastEnvironmentUpdateAt: city.lastEnvironmentUpdateAt + elapsed * cycle,
-    greenIndex: clampGreen(city.greenIndex - applied * settings.greenLoss),
+    greenIndex,
   };
 }
 
@@ -35,19 +38,23 @@ export function addInventory(city: StudentProfile, itemId: string): StudentProfi
   return { ...city, inventory: { ...city.inventory, [itemId]: previous + 1 } };
 }
 
-export function useShopItem(city: StudentProfile, item: ShopItem, zoneId: string, catalogZone = false): StudentProfile {
+export function useShopItem(city: StudentProfile, item: ShopItem, zoneId: string, shop: readonly ShopItem[], now: number,
+  catalogZone = false): StudentProfile {
   if (!catalogZone && !ISLAND_ZONES.some(({ id }) => id === zoneId)) throw new Error('Hãy chọn đúng khu vực.');
   const count = city.inventory?.[item.id] ?? 0;
   if (count < 1) throw new Error('Bạn không có vật phẩm này trong túi.');
-  const present = city.litter?.[zoneId] ?? 0;
-  if (item.kind === 'cleanup' && present === 0) throw new Error('Khu vực này hiện không có rác.');
+  if (item.kind === 'cleanup') {
+    const level = visibleLitter(city)[zoneId] ?? 0;
+    if (level === 0) throw new Error('Khu vực này hiện không có rác.');
+    if (level > cleanupLimit(item, shop)) throw new Error(`Rác cấp ${level} cần dụng cụ dọn rác mạnh hơn.`);
+  }
   return {
     ...city,
     inventory: { ...city.inventory, [item.id]: count - 1 },
-    greenIndex: clampGreen(city.greenIndex + item.greenGain),
     ...(item.kind === 'cleanup'
-      ? { litter: { ...city.litter, [zoneId]: Math.max(0, present - item.cleanupUnits) } }
+      ? { litter: { ...city.litter, [zoneId]: 0 } }
       : { plantedTrees: { ...city.plantedTrees, [zoneId]: (city.plantedTrees?.[zoneId] ?? 0) + 1 } }),
+    ...greenStatusPatch(city, item.greenGain, now),
   };
 }
 

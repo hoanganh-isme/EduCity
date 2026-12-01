@@ -112,7 +112,7 @@ async function finalize(
     coinsEarned: outcome.coinsEarned, scoreEarned: outcome.scoreEarned, diceTurnsEarned: outcome.diceTurnsEarned,
   };
   tx.create(db.doc(`quiz_attempts/${id}`), attempt);
-  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId), updatedAt: Math.max(now, (student.updatedAt ?? 0) + 1) });
+  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId, now), updatedAt: Math.max(now, (student.updatedAt ?? 0) + 1) });
   tx.update(db.doc(sessionPath(id)), { status: 'completed', completedAt, durationSeconds, result });
   if (pointer.get('sessionId') === id) tx.update(pointer.ref, { deadlineAt: FieldValue.delete() });
   return result;

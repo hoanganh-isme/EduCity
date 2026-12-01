@@ -281,6 +281,27 @@ test('pollution, item purchase and cleanup are atomic and have student history',
   assert.equal(used.student.greenIndex, 61);
   const history = await post(other.idToken, { action: 'city-history' });
   assert.deepEqual(history.slice(0, 2).map((entry: { kind: string }) => entry.kind), ['use-item', 'buy']);
+
+  await ref.update({ greenIndex: 87, lastEnvironmentUpdateAt: Date.now(), inventory: { broom: 1, truck: 1 },
+    litter: { [zone]: 4, 'zone-lesson-2': 2 } });
+  const weak = { action: 'city', kind: 'use-item', itemId: 'broom', zoneId: zone, requestId: 'broom-too-weak' };
+  await post(other.idToken, weak, 409);
+  let snapshot = await ref.get();
+  assert.equal(snapshot.get('inventory.broom'), 1);
+  assert.equal(snapshot.get(`litter.${zone}`), 4);
+  const truck = { ...weak, itemId: 'truck', requestId: 'clear-high-tier-and-reach-100' };
+  await Promise.all([post(other.idToken, truck), post(other.idToken, truck)]);
+  snapshot = await ref.get();
+  assert.equal(snapshot.get('greenIndex'), 100);
+  assert.deepEqual(snapshot.get('litter'), {});
+  assert.equal(snapshot.get('inventory.truck'), 0);
+  const clean = await post(other.idToken, { action: 'city', kind: 'progress' });
+  assert.equal(clean.student.greenIndex, 100);
+  assert.deepEqual(clean.student.litter, {});
+  await ref.update({ lastEnvironmentUpdateAt: Date.now() - 61_000 });
+  const later = await post(other.idToken, { action: 'city', kind: 'progress' });
+  assert.equal(later.student.greenIndex, 98);
+  assert.deepEqual(Object.values(later.student.litter), [1]);
 });
 
 test('board challenge survives reload and pays only a correct answer once', async () => {

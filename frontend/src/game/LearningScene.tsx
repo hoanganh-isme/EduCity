@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen, Check, ChevronLeft, ChevronRight, CircleAlert, Ham
 import { ISLAND_PLOTS, type IslandZoneMeta } from '../constants/gameConfig';
 import type { StudentProfile } from '../types/game';
 import type { BuildingJob } from '../types/cityWorld';
+import { visibleLitter } from '../types/environment';
 import type { IslandVisitMode } from '../components/IslandMap';
 import { buildingSprite, lessonSprite, Sprite, type SpriteKey } from './sprites';
 import { lessonArt, plotArt, plaza, type WorldPoint } from './worldLayout';
@@ -21,7 +22,7 @@ interface Props {
   onSelectZone: (zone: IslandZoneMeta) => void;
   onOpenPlot: (id: string) => void;
   onLeaderboard: () => void;
-  onCleanup: () => void;
+  onCleanup: (zoneId?: string) => void;
 }
 
 type Effect = { kind: 'upgrade' | 'clean' | 'plant'; point: WorldPoint; green?: number };
@@ -90,25 +91,27 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
     const before = previous.current;
     previous.current = student;
     if (before.id !== student.id) { setBurst(null); return; }
-    const events: Effect[] = [];
+    const affected: (Effect & { district: number })[] = [];
     const green = student.greenIndex - before.greenIndex;
     for (const [index, page] of districts.entries()) {
       for (const { zone: { id }, art: point } of page) {
         const cleaned = (before.litter?.[id] ?? 0) > (student.litter?.[id] ?? 0);
         const planted = (before.plantedTrees?.[id] ?? 0) < (student.plantedTrees?.[id] ?? 0);
         if (cleaned || planted) {
-          setDistrict(index);
-          events.push({ kind: cleaned ? 'clean' : 'plant', point, green });
+          affected.push({ kind: planted ? 'plant' : 'clean', point, green, district: index });
         }
       }
     }
+    const effectDistrict = student.greenIndex >= 100 ? districtIndex : affected[0]?.district ?? districtIndex;
+    if (effectDistrict !== districtIndex) setDistrict(effectDistrict);
+    const events: Effect[] = affected.filter(({ district }) => district === effectDistrict);
     for (const building of student.buildings) {
       const previousLevel = before.buildings.find(({ plotId }) => plotId === building.plotId)?.level ?? 0;
       const point = plotArt[building.plotId];
       if (point && building.level > previousLevel) events.push({ kind: 'upgrade', point });
     }
     if (events.length) setBurst((current) => ({ revision: (current?.revision ?? 0) + 1, effects: events.slice(0, 5) }));
-  }, [student, districts]);
+  }, [student, districts, districtIndex]);
 
   useEffect(() => {
     if (!burst) return;
@@ -120,6 +123,7 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
   const lessons = currentLessons.map((site) => ({ ...site, done: doneIds.has(site.zone.id) }));
   const completed = zones.filter(({ id }) => doneIds.has(id)).length;
   const dirty = student.greenIndex < warningThreshold;
+  const litter = visibleLitter(student);
 
   async function sendHeart() {
     if (!visit || heartPending) return;
@@ -163,7 +167,7 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
     </div>}
     {!visit && dirty && <div role="status" className="edu25d-environment-warning">
       <CircleAlert size={20} /> Chỉ số Xanh thấp. Dọn rác hoặc trồng cây để phục hồi thành phố.
-      <button type="button" onClick={onCleanup}>Mở túi đồ <ChevronRight size={15} /></button>
+      <button type="button" onClick={() => onCleanup()}>Mở túi đồ <ChevronRight size={15} /></button>
     </div>}
     <WorldCamera key={districtIndex}>
       <WorldTerrain greenIndex={student.greenIndex} />
@@ -178,12 +182,14 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
         <span className="edu25d-sign">Quảng trường thành tích</span>
       </button>
       {lessons.map(({ zone, art, done }) => {
-        const trash = student.litter?.[zone.id] ?? 0;
+        const trash = litter[zone.id] ?? 0;
         const trees = student.plantedTrees?.[zone.id] ?? 0;
+        const pile = <><Sprite asset="litter" />{trash > 1 && <Sprite asset="litter" className="edu25d-litter-extra" />}
+          <span>Cấp {trash}</span></>;
         return <div className="edu25d-site-anchor" key={zone.id} style={project(art)}>
-          {trash > 0 && <div className="edu25d-litter" title={`${trash} rác`} data-litter-zone={zone.id}>
-            <Sprite asset="litter" />{trash > 1 && <Sprite asset="litter" className="edu25d-litter-extra" />}<span>{trash}</span>
-          </div>}
+          {trash > 0 && (visit ? <div className="edu25d-litter" title={`Rác cấp ${trash}`} data-litter-zone={zone.id}>{pile}</div>
+            : <button type="button" className="edu25d-litter" aria-label={`Dọn rác cấp ${trash} tại ${zone.shortLabel}`}
+              title={`Dọn rác cấp ${trash}`} data-litter-zone={zone.id} onClick={() => onCleanup(zone.id)}>{pile}</button>)}
           {trees > 0 && <div className="edu25d-grown" title={`${trees} cây đã trồng`}><Sprite asset="tree" />{trees > 1 && <Sprite asset="tree" className="edu25d-grown-extra" />}</div>}
           <button type="button" className={`edu25d-site ${done ? 'is-complete' : ''} ${activeLessonId === zone.id ? 'is-studying' : ''}`}
             aria-label={`${zone.shortLabel} · ${done ? 'Đã hoàn thành' : activeLessonId === zone.id ? 'Đang học' : 'Mở bài học'}`}

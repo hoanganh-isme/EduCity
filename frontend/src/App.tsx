@@ -17,7 +17,7 @@ import { defaultBoardTiles, type BoardRoll, type BoardSettings, type ChallengeSe
 import { boardApi, communityApi, environmentApi, lessonCatalogApi, runCityAction, timedQuizApi } from './services/gameplayApi';
 import { accelerateConstruction, orderConstruction, settleConstruction } from './services/construction';
 import { defaultConstruction, type Currency } from './types/cityWorld';
-import { defaultEnvironment, defaultShop } from './types/environment';
+import { defaultEnvironment, defaultShop, visibleLitter } from './types/environment';
 import { buyShopItem, useShopItem } from './services/environment';
 import { quizStudentPatch } from './services/quizOutcome';
 import { buildDefaultStudent, getOrCreateStudentByUid, updateStudentIdentity } from './services/studentService';
@@ -69,7 +69,7 @@ export default function App() {
   const [boardTiles, setBoardTiles] = useState(defaultBoardTiles);
   const [previewBoard, setPreviewBoard] = useState<BoardSettings | null>(null);
   const [previewChallenge, setPreviewChallenge] = useState<ChallengeSetting | null>(null);
-  const [shopTab, setShopTab] = useState<'shop' | 'bag' | null>(null);
+  const [shopView, setShopView] = useState<{ tab: 'shop' | 'bag'; zoneId?: string } | null>(null);
   const [lessons, setLessons] = useState<IslandZoneMeta[]>(ISLAND_ZONES);
   const [showQuizHistory, setShowQuizHistory] = useState(false);
   const [pageHidden, setPageHidden] = useState(document.hidden);
@@ -185,7 +185,7 @@ export default function App() {
       setActiveZone(null);
       setResumedQuiz(null);
       setShowDiceModal(false);
-      setShopTab(null);
+      setShopView(null);
       setLessons(ISLAND_ZONES);
       setShowQuizHistory(false);
       setShowLeaderboardModal(false);
@@ -252,7 +252,7 @@ export default function App() {
     setActiveZone(null);
     setResumedQuiz(null);
     setShowDiceModal(false);
-    setShopTab(null);
+    setShopView(null);
     setShowQuizHistory(false);
     setShowLeaderboardModal(false);
     setVisitingTarget(null);
@@ -278,7 +278,7 @@ export default function App() {
     setActiveZone(null);
     setResumedQuiz(null);
     setShowDiceModal(false);
-    setShopTab(null);
+    setShopView(null);
     setShowLeaderboardModal(false);
     setVisitingTarget(null);
   }, []);
@@ -296,7 +296,7 @@ export default function App() {
 
   const handleQuizFinished = useCallback((outcome: QuizOutcome, lessonId: string) => {
     if (isTeacherPreview) {
-      setPreviewStudent((prev) => prev ? { ...prev, ...quizStudentPatch(prev, outcome, lessonId) } : prev);
+      setPreviewStudent((prev) => prev ? { ...prev, ...quizStudentPatch(prev, outcome, lessonId, Date.now()) } : prev);
       return;
     }
     void refreshCity().catch(console.error);
@@ -335,7 +335,7 @@ export default function App() {
     if (isTeacherPreview) {
       if (!previewBoard) throw new Error('Chưa tải được cấu hình Board Game.');
       const { result, student: next, challenge } = rollBoard(activeStudent, previewBoard, environment, requestId,
-        (size) => Math.floor(Math.random() * size));
+        (size) => Math.floor(Math.random() * size), Date.now());
       setPreviewStudent(next);
       setPreviewChallenge(challenge);
       return { ...result, ...animationReward(activeStudent, next) };
@@ -351,7 +351,7 @@ export default function App() {
     if (!activeStudent) throw new Error('Không tìm thấy thành phố.');
     if (isTeacherPreview) {
       if (!previewChallenge || previewChallenge.id !== challengeId) throw new Error('Thử thách đã kết thúc.');
-      const result = answerBoard(activeStudent, previewChallenge, choice, environment);
+      const result = answerBoard(activeStudent, previewChallenge, choice, environment, Date.now());
       setPreviewStudent(result.student);
       setPreviewChallenge(null);
       return { correct: result.correct, answer: result.answer, ...animationReward(activeStudent, result.student) };
@@ -369,12 +369,12 @@ export default function App() {
       const item = shop.find(({ id }) => id === action.itemId);
       if (!item) throw new Error('Không tìm thấy vật phẩm.');
       setPreviewStudent(action.kind === 'buy' ? buyShopItem(activeStudent, item, action.currency)
-        : useShopItem(activeStudent, item, action.zoneId, lessons.some(({ id }) => id === action.zoneId)));
-      if (modernGraphics && action.kind === 'use-item') setShopTab(null);
+        : useShopItem(activeStudent, item, action.zoneId, shop, Date.now(), lessons.some(({ id }) => id === action.zoneId)));
+      if (modernGraphics && action.kind === 'use-item') setShopView(null);
       return;
     }
     applyCitySnapshot(await runCityAction(action, requestId));
-    if (modernGraphics && action.kind === 'use-item') setShopTab(null);
+    if (modernGraphics && action.kind === 'use-item') setShopView(null);
     void refreshLeaderboard();
   }, [activeStudent, isTeacherPreview, lessons, shop, applyCitySnapshot, refreshLeaderboard]);
 
@@ -457,9 +457,9 @@ export default function App() {
     setQuizVisible(true);
   };
   const openBoard = () => setShowDiceModal(true);
-  const openShop = () => setShopTab('shop');
+  const openShop = () => setShopView({ tab: 'shop' });
   const openLeaderboard = () => setShowLeaderboardModal(true);
-  const openCleanup = () => setShopTab('bag');
+  const openCleanup = (zoneId?: string) => setShopView({ tab: 'bag', zoneId });
   const visit = visitingTarget ? {
     target: visitingTarget,
     hasLiked: (activeStudent.likedStudentIds ?? []).includes(visitingTarget.id),
@@ -520,10 +520,10 @@ export default function App() {
         jobs={activeStudent.buildingJobs ?? []}
         construction={construction}
         cityClockOffset={isTeacherPreview ? 0 : cityClockOffset}
-        litter={activeStudent.litter ?? {}}
+        litter={visibleLitter(activeStudent)}
         plantedTrees={activeStudent.plantedTrees ?? {}}
         needsCleanup={activeStudent.greenIndex < environment.severeThreshold}
-        onOpenCleanup={openCleanup}
+        onOpenCleanup={() => openCleanup()}
         onConstruction={handleConstruction}
         onAccelerate={handleAccelerate}
         onOpenLeaderboard={openLeaderboard}
@@ -562,9 +562,10 @@ export default function App() {
         />
       </Suspense>}
 
-      {shopTab && <Suspense fallback={sceneLoading}><CityShopModal student={activeStudent} items={shop} initialTab={shopTab} zones={lessons} modern={modernGraphics}
+      {shopView && <Suspense fallback={sceneLoading}><CityShopModal student={activeStudent} items={shop} initialTab={shopView.tab}
+        initialZoneId={shopView.zoneId} zones={lessons} modern={modernGraphics}
         onAction={handleShopAction} loadHistory={isTeacherPreview ? undefined : environmentApi.history}
-        onClose={() => setShopTab(null)} /></Suspense>}
+        onClose={() => setShopView(null)} /></Suspense>}
 
       {showQuizHistory && <Suspense fallback={sceneLoading}><QuizHistoryDialog onClose={() => setShowQuizHistory(false)} /></Suspense>}
       {showDiceModal && (modernGraphics

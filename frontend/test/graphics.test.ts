@@ -47,7 +47,8 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
   seed.set(city, {
     id: uid, name, className: '5A1', coins: 240, diamonds: 8, greenIndex: 27, diceTurns: 3,
     competitionScore: 20, buildings: [{ plotId: 'plot-1', buildingType: 'eco-park', name: 'Công Viên Cây Xanh', level: 1, builtAt: now }],
-    likedStudentIds: [], completedZoneIds: ['zone-lesson-1'], litter: { 'zone-lesson-2': 1 }, inventory: { broom: 1, tree: 1 },
+    likedStudentIds: [], completedZoneIds: ['zone-lesson-1'], litter: { 'zone-lesson-1': 1, 'zone-lesson-2': 3 },
+    inventory: { broom: 1, 'cleanup-kit': 1, tree: 1 },
     createdAt: now, updatedAt: now,
   });
   seed.set(board, {
@@ -117,7 +118,7 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         return element.getBoundingClientRect().x !== before;
       }));
-      const inspectMap = desktop.getByRole('button', { name: /BÀI 1: PHÂN SỐ/ }).first();
+      const inspectMap = desktop.locator('[data-lesson-site="zone-lesson-1"]');
       await inspectMap.locator('img').evaluate((image) => (image as HTMLImageElement).decode());
       await screenshot(desktop, 'moi-truong-2-5d.png');
       const desktopFrames = output ? await readFrames(desktop) : null;
@@ -182,15 +183,20 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       assert.equal((await city.get()).get('inventory.broom'), 2);
       await market.getByRole('button', { name: 'Đóng', exact: true }).click();
 
-      for (const [action, effect] of [['Dọn rác', 'clean'], ['Trồng cây', 'plant']]) {
-        await desktop.getByRole('button', { name: 'Cửa hàng', exact: true }).click();
-        const shop = desktop.getByRole('dialog', { name: 'Vật phẩm môi trường' });
-        await shop.getByRole('button', { name: 'Túi đồ' }).click();
-        await shop.getByLabel('Khu vực sử dụng').selectOption('zone-lesson-2');
-        await shop.getByRole('button', { name: action }).click();
-        await desktop.locator(`[data-scene-effect="${effect}"]`).waitFor();
-        assert.equal(await shop.count(), 0);
-      }
+      const pile = desktop.getByRole('button', { name: /Dọn rác cấp 3 tại BÀI 2/ });
+      await pile.click();
+      assert.equal(await market.getByLabel('Khu vực sử dụng').inputValue(), 'zone-lesson-2');
+      assert(await market.getByRole('article').filter({ hasText: 'Chổi quét rác' }).getByRole('button', { name: 'Dọn rác' }).isDisabled());
+      await screenshot(desktop, 'dung-cu-don-rac-cap-3.png');
+      await market.getByRole('article').filter({ hasText: 'Bộ dụng cụ nhặt rác' }).getByRole('button', { name: 'Dọn rác' }).click();
+      await desktop.locator('[data-scene-effect="clean"]').waitFor();
+      assert.equal(await pile.count(), 0);
+      await desktop.getByRole('button', { name: 'Cửa hàng', exact: true }).click();
+      await market.getByRole('button', { name: 'Túi đồ' }).click();
+      await market.getByLabel('Khu vực sử dụng').selectOption('zone-lesson-2');
+      await market.getByRole('button', { name: 'Trồng cây' }).click();
+      await desktop.locator('[data-scene-effect="plant"]').waitFor();
+      assert.equal(await market.count(), 0);
       const ready = await city.get();
       assert.equal(ready.get('litter.zone-lesson-2'), 0);
       assert.equal(ready.get('plantedTrees.zone-lesson-2'), 1);

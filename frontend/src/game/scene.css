@@ -180,7 +180,9 @@
 .edu25d-progress-track > span { display: block; height: 100%; background: #d48826; transition: width .2s; }
 .edu25d-litter, .edu25d-grown { position: absolute; pointer-events: none; }
 .edu25d-litter { z-index: 4; left: 54px; top: -43px; width: 45px; display: grid; justify-items: center; }
-.edu25d-litter span { margin-top: -8px; border-radius: 999px; padding: 0 4px; color: #76412d; background: #fff6e4; font-size: 12px; font-weight: 900; }
+.edu25d-litter span { margin-top: -8px; border-radius: 999px; padding: 0 4px; color: #76412d; background: #fff6e4; font-size: 12px; font-weight: 900; white-space: nowrap; }
+button.edu25d-litter { pointer-events: auto; width: 64px; padding: 0 9px; }
+button.edu25d-litter:hover span, button.edu25d-litter:focus-visible span { background: #ffe4a3; }
 .edu25d-grown { z-index: 1; left: -90px; top: -66px; width: 55px; }
 .edu25d-effect { position: absolute; pointer-events: none; width: 1px; height: 1px; }
 .edu25d-effect img { position: absolute; width: 69px; max-width: none; left: -34px; bottom: 13px; animation: edu25d-emerge 1.5s both; }

@@ -1,7 +1,6 @@
 import { GAME_RULES } from '../constants/gameConfig.js';
+import { clampGreen, greenStatusPatch } from '../types/environment.js';
 import type { QuizOutcome, StudentProfile } from '../types/game.js';
-
-const clampGreen = (value: number) => Math.max(0, Math.min(100, value));
 
 export function computeQuizOutcome(correctCount: number, totalQuestions: number, greenIndex: number, earnedCorrectCount = correctCount): QuizOutcome {
   const ratio = totalQuestions ? correctCount / totalQuestions : 0;
@@ -18,11 +17,11 @@ export function computeQuizOutcome(correctCount: number, totalQuestions: number,
   };
 }
 
-export function quizStudentPatch(student: StudentProfile, outcome: QuizOutcome, lessonId: string) {
+export function quizStudentPatch(student: StudentProfile, outcome: QuizOutcome, lessonId: string, now: number) {
   const completedZoneIds = student.completedZoneIds ?? [];
   return {
     coins: Math.max(0, student.coins + outcome.coinsEarned - outcome.environmentPenaltyCoins),
-    greenIndex: clampGreen(student.greenIndex + outcome.greenDelta),
+    ...greenStatusPatch(student, outcome.greenDelta, now),
     diceTurns: student.diceTurns + outcome.diceTurnsEarned,
     learningScore: (student.learningScore ?? 0) + outcome.scoreEarned,
     completedZoneIds: outcome.diceTurnsEarned > 0 && !completedZoneIds.includes(lessonId)

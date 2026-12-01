@@ -104,18 +104,18 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       }
       assert(timedOut, 'Quiz should auto-submit while its dialog is closed.');
 
-      await db.doc(`students/${uid}`).update({ coins: 150, diamonds: 5, greenIndex: 40, diceTurns: 2, litter: { [zone]: 2 } });
+      await db.doc(`students/${uid}`).update({ coins: 150, diamonds: 8, greenIndex: 40, diceTurns: 2, litter: { [zone]: 2 } });
       await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
       await page.getByText('40% Xanh', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Cửa hàng & Túi đồ' }).click();
       const shop = page.getByRole('dialog', { name: 'Vật phẩm môi trường' });
-      await shop.getByRole('article').filter({ hasText: 'Chổi quét rác' }).getByRole('button', { name: 'Mua 2 💎' }).click();
+      await shop.getByRole('article').filter({ hasText: 'Bộ dụng cụ nhặt rác' }).getByRole('button', { name: 'Mua 5 💎' }).click();
       await shop.getByText('Vật phẩm đã vào túi đồ.').waitFor();
       await shop.getByRole('button', { name: 'Túi đồ' }).click();
       await shop.getByRole('button', { name: 'Dọn rác' }).click();
       await shop.getByText('Đã sử dụng vật phẩm.').waitFor();
       await shop.getByRole('button', { name: 'Đóng' }).click();
-      assert.equal((await db.doc(`students/${uid}`).get()).get(`litter.${zone}`), 1);
+      assert.equal((await db.doc(`students/${uid}`).get()).get(`litter.${zone}`), 0);
 
       await page.getByRole('button', { name: 'Xây #1', exact: true }).click();
       await page.getByRole('button', { name: /30 xu · 1 phút/ }).click();
