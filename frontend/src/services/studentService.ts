@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, setDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../lib/firebase';
 import { GAME_RULES } from '../constants/gameConfig';
 import { StudentProfile } from '../types/game';
@@ -49,10 +49,8 @@ function saveLocalStudent(student: StudentProfile): StudentProfile {
 /** Lấy hồ sơ học sinh hiện tại (nếu có) */
 export async function getStudentProfile(studentId: string): Promise<StudentProfile | null> {
   if (!isFirebaseConfigured || !db) {
-    const raw = localStorage.getItem(LOCAL_STUDENT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StudentProfile;
-    return parsed.id === studentId ? parsed : parsed;
+    const cached = getCachedLocalStudent();
+    return cached?.id === studentId ? cached : null;
   }
 
   const snap = await getDoc(doc(db, STUDENTS_COLLECTION, studentId));
@@ -70,7 +68,7 @@ export function getCachedLocalStudent(): StudentProfile | null {
 }
 
 export function clearCachedLocalStudent(): void {
-  localStorage.removeItem(LOCAL_STUDENT_KEY);
+  try { localStorage.removeItem(LOCAL_STUDENT_KEY); } catch { /* Storage is optional. */ }
 }
 
 /** Cập nhật tên / lớp hiển thị của học sinh */
@@ -79,9 +77,17 @@ export async function updateStudentIdentity(
   name: string,
   className: string
 ): Promise<StudentProfile> {
-  return persistStudentPatch(student, {
-    name: name.trim(),
-    className: className.trim(),
+  const identity = { name: name.trim(), className: className.trim() };
+  if (!identity.name || !identity.className) throw new Error('Tên và lớp học không được để trống.');
+  if (!isFirebaseConfigured || !db) return saveLocalStudent({ ...student, ...identity, updatedAt: Date.now() });
+  const ref = doc(db, STUDENTS_COLLECTION, student.id);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) throw new Error('Không tìm thấy hồ sơ học sinh.');
+    const latest = snapshot.data() as StudentProfile;
+    const changes = { ...identity, updatedAt: Math.max(Date.now(), (latest.updatedAt ?? 0) + 1) };
+    transaction.update(ref, changes);
+    return { ...latest, ...changes };
   });
 }
 
@@ -106,7 +112,7 @@ export async function getOrCreateStudentByUid(
     transaction.set(ref, created);
     return created;
   });
-  return saveLocalStudent(student);
+  return student;
 }
 
 /** Khởi tạo hoặc cập nhật tên/lớp học sinh */
@@ -137,27 +143,6 @@ export async function createOrInitStudent(name: string, className: string): Prom
   await setDoc(ref, created);
   saveLocalStudent(created);
   return created;
-}
-
-/** Cập nhật trường dữ liệu học sinh lên Firestore / LocalStorage */
-export async function persistStudentPatch(
-  student: StudentProfile,
-  patch: Partial<StudentProfile>
-): Promise<StudentProfile> {
-  const updated: StudentProfile = {
-    ...student,
-    ...patch,
-    updatedAt: Date.now(),
-  };
-
-  if (isFirebaseConfigured && db) {
-    await updateDoc(doc(db, STUDENTS_COLLECTION, student.id), {
-      ...patch,
-      updatedAt: updated.updatedAt,
-    });
-  }
-
-  return saveLocalStudent(updated);
 }
 
 const DEMO_PEER_PROFILES: StudentProfile[] = [
@@ -252,17 +237,6 @@ const DEMO_PEER_PROFILES: StudentProfile[] = [
     updatedAt: Date.now() - 14400000,
   },
 ];
-
-/** Lấy hồ sơ đầy đủ của một bạn học (để ghé thăm đảo của bạn) */
-export async function getStudentByIdOrDemo(studentId: string): Promise<StudentProfile | null> {
-  if (isFirebaseConfigured && db) {
-    const snap = await getDoc(doc(db, STUDENTS_COLLECTION, studentId));
-    if (snap.exists()) return snap.data() as StudentProfile;
-  }
-
-  const all = await listAllStudents();
-  return all.find((s) => s.id === studentId) ?? null;
-}
 
 /** Lấy danh sách tất cả học sinh phục vụ thống kê cho Giáo viên */
 export async function listAllStudents(): Promise<StudentProfile[]> {

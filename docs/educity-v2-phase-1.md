@@ -27,7 +27,7 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
 ```
 
-Sau khi chạy `npm run dev`, tạo dữ liệu thử trong Emulator. UI học sinh chỉ hiển thị câu hỏi đã cấu hình trong Firestore. Bộ kiểm thử tích hợp tạo các tài khoản và câu hỏi giả lập riêng, rồi xóa dữ liệu trước mỗi lần chạy suite.
+Sau khi chạy `npm run dev`, tạo dữ liệu thử trong Emulator. Từ Phase 2–5, nếu đọc Firestore thành công và bài học chưa có câu hỏi phù hợp, chế độ luyện tập dùng câu hỏi sẵn trong code. Bộ kiểm thử tích hợp tạo các tài khoản và câu hỏi giả lập riêng, rồi xóa dữ liệu trước mỗi lần chạy suite.
 
 Bộ kiểm thử trình duyệt dùng Chrome đã cài trên máy. Đặt `EDUCITY_CHROME_PATH` nếu đường dẫn khác với đường dẫn mặc định của Chrome trên Windows.
 
@@ -36,7 +36,7 @@ Bộ kiểm thử trình duyệt dùng Chrome đã cài trên máy. Đặt `EDUC
 - Dùng `frontend` làm Root Directory, Vite preset và output `dist`. Khai báo các biến Firebase Web SDK cho một Firebase project thử nghiệm tách biệt. Trong scope Preview, đặt `VITE_EDUCITY_PREVIEW_FIREBASE_PROJECT_ID` bằng ID của project thử nghiệm. Kiểm tra Vercel có cung cấp biến hệ thống `VERCEL_ENV`.
 - Đặt `FIREBASE_PROJECT_ID` và `FIREBASE_SERVICE_ACCOUNT_JSON` cho function ở scope Preview. Credential chỉ dùng trên server. Có thể dùng Application Default Credentials khi runtime hỗ trợ.
 - Áp dụng [rules mới](../backend/firestore.rules) trên project thử nghiệm. Xác nhận cả luồng quiz lẫn xây, nâng cấp, thả tim và tung xúc xắc qua server trước khi lên lịch phát hành. App và rules cần được triển khai cùng đợt vì phiên bản cũ ghi trực tiếp các trường gameplay.
-- Cấp vai trò `admin` hoặc `teacher` qua Firebase Admin/Console trong `users/{uid}`. Với giáo viên, đặt `managedLessonIds` bằng các ID khu vực được phân công. Admin đặt mặc định và có quyền với mọi khu vực. Xác nhận tài khoản staff thực và đổi mật khẩu admin cũ nếu nó từng dùng mật khẩu mặc định.
+- Cấp vai trò `admin` hoặc `teacher` qua Firebase Admin/Console trong `users/{uid}`. Lấy UID hiện tại từ Authentication. Tài khoản tạo lại có UID mới và cần được cấp vai trò vào hồ sơ tương ứng. Với giáo viên, đặt `managedLessonIds` bằng các ID khu vực được phân công. Admin đặt mặc định và có quyền với mọi khu vực. Xác nhận tài khoản staff thực và đổi mật khẩu admin cũ nếu nó từng dùng mật khẩu mặc định.
 
 ## Hết giờ khi đóng trình duyệt
 

@@ -18,13 +18,13 @@ import {
   ISLAND_ZONES,
   IslandZoneMeta,
 } from '../constants/gameConfig';
-import { BuiltStructure, StudentProfile } from '../types/game';
+import { BuiltStructure, VisitCity } from '../types/game';
 import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld';
 import { playBuildSound, playCelebrationSound, playClickSound } from '../utils/soundEffects';
 import { PlotBuildingSvg, TrophyPodiumSvg, ZoneBuildingSvg } from './IslandArtwork';
 
 export interface IslandVisitMode {
-  target: StudentProfile;
+  target: VisitCity;
   hasLiked: boolean;
   heartsUsed: number;
   maxHearts: number;

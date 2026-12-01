@@ -8,6 +8,7 @@ import { accelerationCost, defaultConstruction } from '../src/types/cityWorld';
 import type { StudentProfile } from '../src/types/game';
 import { buyShopItem, settleEnvironment, useShopItem } from '../src/services/environment';
 import { defaultEnvironment, defaultShop } from '../src/types/environment';
+import { heartPatch, nextHeartResetAt, settleDailyHearts } from '../src/services/cityActions';
 
 const questions: SessionQuestion[] = [
   { id: 'a', prompt: 'Câu A', options: ['A', 'B', 'C', 'D'], correctIndex: 2, explanation: 'Giải thích A' },
@@ -50,6 +51,21 @@ const city: StudentProfile = {
   buildings: [], competitionScore: 0, createdAt: 0, updatedAt: 0,
 };
 const order = { id: 'job', plotId: 'plot-1', buildingType: 'eco-park', expectedLevel: 0, currency: 'coins' as const };
+
+test('daily hearts reset at midnight in Vietnam and retain existing hearts on the first day', () => {
+  const before = Date.parse('2026-12-01T16:59:59Z');
+  const after = before + 1000;
+  const legacy = { ...city, likedStudentIds: ['friend'] };
+  const current = settleDailyHearts(legacy, before);
+  assert.equal(current.heartDay, '2026-12-01');
+  assert.equal(nextHeartResetAt(current.heartDay), after);
+  assert.throws(() => heartPatch(current, 'friend', before));
+  assert.deepEqual(settleDailyHearts(current, after).likedStudentIds, []);
+  const next = heartPatch(current, 'friend', after);
+  assert.equal(next.heartDay, '2026-12-02');
+  assert.deepEqual(next.likedStudentIds, ['friend']);
+  assert(next.coins > city.coins);
+});
 
 test('coin construction charges once, persists a deadline and awards results at completion', () => {
   const created = orderConstruction(city, defaultConstruction, order, 1000);

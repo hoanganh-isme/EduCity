@@ -8,7 +8,9 @@ export default defineConfig(({ mode }) => ({
     name: 'educity-gameplay-api',
     apply: 'serve',
     configureServer(server) {
-      const env = loadEnv(mode, server.config.root, ['FIREBASE_', 'FIRESTORE_EMULATOR_HOST', 'CRON_SECRET']);
+      const env = loadEnv(mode, server.config.root, [
+        'FIREBASE_', 'FIRESTORE_EMULATOR_HOST', 'GOOGLE_APPLICATION_CREDENTIALS', 'VITE_FIREBASE_PROJECT_ID', 'CRON_SECRET',
+      ]);
       for (const [key, value] of Object.entries(env)) process.env[key] ??= value;
       server.middlewares.use('/api/gameplay', (req, res) => {
         void import('./api/gameplay').then(({ default: handler }) => handler(req, res)).catch((error) => {

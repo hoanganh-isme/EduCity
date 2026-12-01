@@ -8,6 +8,7 @@ interface LeaderboardModalProps {
   currentStudentId: string;
   likedStudentIds: string[];
   loading: boolean;
+  error?: string;
   onRefresh: () => void;
   onVisitStudent: (studentId: string) => void;
   onClose: () => void;
@@ -21,13 +22,14 @@ function getAvatarForId(id: string): string {
   return AVATARS[sum % AVATARS.length];
 }
 
-/** Modal Bảng Xếp Hạng Lớp Học giống ảnh mẫu (Top 3 Podium + Thăm thành phố bạn học) */
+/** Modal Bảng Xếp Hạng Thành Phố giống ảnh mẫu (Top 3 Podium + Thăm thành phố bạn học) */
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = React.memo(
   ({
     entries,
     currentStudentId,
     likedStudentIds,
     loading,
+    error,
     onRefresh,
     onVisitStudent,
     onClose,
@@ -81,6 +83,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = React.memo(
           </div>
 
           <div className="p-5">
+            {error && <p role="alert" className="mb-4 rounded-xl bg-rose-50 p-2 text-sm text-rose-800">{error}</p>}
             {/* Top 3 Podium */}
             {podiumOrder.length > 0 && (
               <div className="mb-6 grid grid-cols-3 items-end gap-3">

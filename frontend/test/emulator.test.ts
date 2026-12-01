@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import handler from '../api/gameplay';
 import { firebaseAdmin } from '../server/firebaseAdmin';
 import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
@@ -76,6 +76,59 @@ before(async () => {
   const address = server.address();
   assert(address && typeof address !== 'string');
   url = `http://127.0.0.1:${address.port}/api/gameplay`;
+});
+
+test('registration reserves the username bound to the signed-in account', async () => {
+  const client = rules.authenticatedContext('bound-user', { email: 'bound-test@login.educity.app' }).firestore();
+  const reservation = { uid: 'bound-user', createdAt: serverTimestamp() };
+  await assertSucceeds(setDoc(doc(client, 'usernames', 'bound-test'), reservation));
+  await assertFails(setDoc(doc(client, 'usernames', 'wrong-test'), reservation));
+});
+
+test('leaderboard returns a real rank outside the top ten and visits expose display data only', async () => {
+  const client = rules.authenticatedContext(other.localId).firestore();
+  await assertFails(getDoc(doc(client, 'students', student.localId)));
+  await assertSucceeds(getDoc(doc(client, 'students', other.localId)));
+
+  const batch = db.batch();
+  for (let index = 0; index < 12; index += 1) {
+    const id = `rank-fixture-${index}`;
+    batch.set(db.doc(`students/${id}`), { ...fixture(id), competitionScore: 6 });
+  }
+  const tiedAhead = `${other.localId}z`;
+  batch.set(db.doc(`students/${tiedAhead}`), { ...fixture(tiedAhead), competitionScore: 4 });
+  batch.update(db.doc(`students/${student.localId}`), { competitionScore: 5, inventory: { broom: 1 } });
+  batch.update(db.doc(`students/${other.localId}`), { competitionScore: 4 });
+  await batch.commit();
+  try {
+    const board = await post(other.idToken, { action: 'leaderboard' });
+    assert.equal(board.entries.length, 10);
+    assert.equal(board.rank, 15);
+    assert(board.entries.every((entry: Record<string, unknown>) => !('coins' in entry)));
+    const city = await post(other.idToken, { action: 'visit-city', targetId: student.localId });
+    assert.equal(city.id, student.localId);
+    assert.equal(city.competitionScore, 5);
+    for (const field of ['coins', 'diamonds', 'inventory', 'likedStudentIds']) assert(!(field in city));
+  } finally {
+    const reset = db.batch();
+    for (let index = 0; index < 12; index += 1) reset.delete(db.doc(`students/rank-fixture-${index}`));
+    reset.delete(db.doc(`students/${tiedAhead}`));
+    reset.set(db.doc(`students/${student.localId}`), fixture(student.localId));
+    reset.set(db.doc(`students/${other.localId}`), fixture(other.localId));
+    await reset.commit();
+  }
+});
+
+test('API reports a Firebase project mismatch as server configuration', async () => {
+  const previous = process.env.VITE_FIREBASE_PROJECT_ID;
+  process.env.VITE_FIREBASE_PROJECT_ID = 'demo-different-project';
+  try {
+    const response = await post(student.idToken, { action: 'leaderboard' }, 503);
+    assert.match(response.error, /Project ID/);
+  } finally {
+    if (previous === undefined) delete process.env.VITE_FIREBASE_PROJECT_ID;
+    else process.env.VITE_FIREBASE_PROJECT_ID = previous;
+  }
 });
 
 after(async () => {

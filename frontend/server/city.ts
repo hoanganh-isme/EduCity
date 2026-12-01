@@ -1,6 +1,6 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import { heartPatch } from '../src/services/cityActions';
+import { heartPatch, settleDailyHearts } from '../src/services/cityActions';
 import { answerBoard, rollBoard } from '../src/services/boardPlay';
 import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction';
 import { buyShopItem, settleEnvironment, useShopItem, walletChanges } from '../src/services/environment';
@@ -36,7 +36,7 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
     const shop = readShop(shopConfig.data());
     const board = readBoard(boardConfig.data());
     const cityConfig = { construction, environment, shop, boardTiles: board.tiles, serverNow: now };
-    const settled = settleConstruction(settleEnvironment(student, environment, now), now);
+    const settled = settleDailyHearts(settleConstruction(settleEnvironment(student, environment, now), now), now);
     const versionAt = Math.max(now, (student.updatedAt ?? 0) + 1);
     const snapshot = settled === student ? student : { ...settled, updatedAt: versionAt };
     if (kind === 'progress') {
@@ -105,7 +105,7 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
           break;
         }
         case 'heart':
-          patch = heartPatch(settled, targetId!);
+          patch = heartPatch(settled, targetId!, now);
           historyLabel = 'Thả tim';
           break;
         case 'roll': {
