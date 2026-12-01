@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ISLAND_ZONES } from '../constants/gameConfig';
+import type { IslandZoneMeta } from '../constants/gameConfig';
 import { timedQuizApi } from '../services/gameplayApi';
 import {
   getQuizSeconds, MAX_QUIZ_SECONDS, MIN_QUIZ_SECONDS, type QuizSettingsView,
@@ -7,7 +7,7 @@ import {
 
 type Scope = 'default' | 'lesson' | 'exam';
 
-export function QuizTimingSettings() {
+export function QuizTimingSettings({ lessons }: { lessons: IslandZoneMeta[] }) {
   const [view, setView] = useState<QuizSettingsView | null>(null);
   const [scope, setScope] = useState<Scope>('lesson');
   const [id, setId] = useState('');
@@ -59,7 +59,7 @@ export function QuizTimingSettings() {
   }
 
   const options = scope === 'lesson'
-    ? ISLAND_ZONES.filter((zone) => view?.editableLessonIds.includes(zone.id))
+    ? lessons.filter((zone) => view?.editableLessonIds.includes(zone.id))
     : view?.exams ?? [];
   const examLesson = view?.exams.find((exam) => exam.id === id)?.lessonId;
   const applied = view && getQuizSeconds(view.timing, scope === 'exam' ? examLesson ?? '' : id, scope === 'exam' ? id : undefined);

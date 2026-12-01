@@ -354,3 +354,44 @@ test('hint purchases survive reload, charge exactly once and keep first-answer a
   const fallbackReport = await post(teacher.idToken, { ...filter, examId: '', lessonId: 'zone-lesson-7' });
   assert.deepEqual(fallbackReport.rows, []);
 });
+
+test('teacher-created lessons appear on student maps and retain active assignments when hidden', async () => {
+  const draft = { action: 'save-lesson', title: 'Bảo vệ hồ', shortLabel: 'Hồ nước', description: 'Quan sát hồ.',
+    active: true, order: 75, zone: 'lesson', topic: 'Khoa học', artType: 'bio', requestId: 'catalog-lake-1' };
+  await post(student.idToken, draft, 403);
+  await post(teacher.idToken, { ...draft, id: 'zone-lesson-2' }, 403);
+  const [created, retry] = await Promise.all([post(teacher.idToken, draft), post(teacher.idToken, draft)]);
+  assert.equal(created.id, retry.id);
+  const lessonId = created.id;
+  const lessons = await post(student.idToken, { action: 'lesson-catalog' });
+  assert(lessons.some((item: { id: string }) => item.id === lessonId));
+  const scopes = await post(teacher.idToken, { action: 'settings' });
+  assert(scopes.editableLessonIds.includes(lessonId));
+  await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-empty' }, 404);
+
+  const questions = db.batch();
+  for (let index = 0; index < 12; index += 1) {
+    questions.set(db.doc(`questions/custom-lake-${index}`), {
+      lessonId, zone: 'lesson', lessonTopic: 'Khoa học', prompt: `Câu hỏi hồ số ${index}`,
+      options: ['Đúng', 'Sai', 'C', 'D'], correctIndex: 0,
+    });
+  }
+  await questions.commit();
+  const first = await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-1' });
+  assert.equal(first.questions.length, 10);
+  assert.equal(first.title, draft.title);
+  await post(student.idToken, { action: 'submit', attemptId: first.attemptId });
+  const next = await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-2' });
+  const seen = new Set(first.questions.map(({ id }: { id: string }) => id));
+  assert.equal(next.questions.filter(({ id }: { id: string }) => !seen.has(id)).length, 2);
+  await post(teacher.idToken, { ...draft, id: lessonId, active: false, title: 'Bài đã ẩn' });
+  const visible = await post(student.idToken, { action: 'lesson-catalog' });
+  assert(!visible.some((item: { id: string }) => item.id === lessonId));
+  const resumed = await post(student.idToken, { action: 'resume' });
+  assert.equal(resumed.title, draft.title);
+  await post(student.idToken, { action: 'submit', attemptId: next.attemptId });
+  await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-hidden' }, 404);
+  const history = await post(student.idToken, { action: 'quiz-history', studentId: other.localId });
+  assert(history.some((row: { id: string }) => row.id === next.attemptId));
+  assert(history.every((row: Record<string, unknown>) => !('studentId' in row) && !('answers' in row)));
+});

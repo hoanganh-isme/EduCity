@@ -51,7 +51,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
     const browser = await chromium.launch({ executablePath, headless: true });
     try {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-      await page.goto(base);
+      await page.goto(new URL('?graphics=classic', base).href);
       await page.getByLabel(/Tên tài khoản/).fill(username);
       await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
       await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
@@ -141,7 +141,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       await signup.getByLabel('Mật khẩu', { exact: true }).fill(password);
       await signup.getByLabel('Nhập lại mật khẩu').fill(password);
       await signup.getByRole('button', { name: 'Đăng ký', exact: true }).click();
-      await signup.getByRole('button', { name: /BÀI 6: KHO LƯƠNG/ }).waitFor();
+      await signup.locator('[data-lesson-site="zone-lesson-6"]').waitFor();
       const account = await auth.getUserByEmail(`${newUsername}@login.educity.app`);
       const [newUser, newCity] = await db.getAll(db.doc(`users/${account.uid}`), db.doc(`students/${account.uid}`));
       assert.equal(newUser.get('role'), 'student');

@@ -22,7 +22,7 @@ async function readFrames(page: Page) {
   });
 }
 
-test('2.5D preview uses saved quiz, city and board state while classic stays the default', { timeout: 130_000 }, async () => {
+test('2.5D uses the saved lesson, quiz, city and board state with a classic rollback', { timeout: 130_000 }, async () => {
   assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
   assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
   Object.assign(process.env, {
@@ -53,6 +53,14 @@ test('2.5D preview uses saved quiz, city and board state while classic stays the
   seed.set(board, {
     tiles: defaultBoardTiles.map((tile) => ({ ...tile, kind: 'coins', coins: 17, diamonds: 0, greenDelta: 0, itemId: '' })),
     events: [], challenges: [],
+  });
+  seed.set(db.doc('lessons/graphics-catalog'), {
+    title: 'Khảo sát hồ nước', shortLabel: 'Khảo sát hồ nước', zone: 'lesson', topic: 'Khoa học',
+    artType: 'bio', isActive: true, order: 50,
+  });
+  seed.set(db.doc('questions/graphics-catalog-question'), {
+    lessonId: 'graphics-catalog', zone: 'lesson', lessonTopic: 'Khoa học',
+    prompt: 'Nên làm gì để bảo vệ hồ?', options: ['Nhặt rác', 'Xả dầu', 'Vứt chai', 'Đốt túi'], correctIndex: 0,
   });
   await seed.commit();
   const vite = await createServer({ server: { host: '127.0.0.1', port: 0 } });
@@ -91,7 +99,7 @@ test('2.5D preview uses saved quiz, city and board state while classic stays the
     assert(base);
     const browser = await chromium.launch({ executablePath, headless: true });
     try {
-      const url = new URL('?preview=2-5d', base).href;
+      const url = base;
       const desktop = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
       const errors: string[] = [];
       desktop.on('pageerror', (error) => errors.push(error.message));
@@ -101,6 +109,21 @@ test('2.5D preview uses saved quiz, city and board state while classic stays the
       await inspectMap.locator('img').evaluate((image) => (image as HTMLImageElement).decode());
       await screenshot(desktop, 'moi-truong-2-5d.png');
       const desktopFrames = output ? await readFrames(desktop) : null;
+      await desktop.getByRole('button', { name: 'Khu tiếp theo' }).click();
+      await desktop.locator('[data-lesson-site="graphics-catalog"]').click();
+      await desktop.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
+      await desktop.getByText('Nên làm gì để bảo vệ hồ?', { exact: true }).waitFor();
+      await desktop.getByRole('progressbar', { name: 'Tiến độ bài làm' }).waitFor();
+      await screenshot(desktop, 'quiz-2-5d-desktop.png');
+      await desktop.getByRole('button', { name: 'Bỏ qua', exact: true }).click();
+      await desktop.getByRole('button', { name: 'Nộp bài', exact: true }).click();
+      await desktop.getByRole('heading', { name: /Đã nộp bài/ }).waitFor();
+      await desktop.getByRole('button', { name: 'Về bản đồ đảo' }).click();
+      await desktop.getByRole('button', { name: 'Lịch sử làm bài' }).click();
+      const history = desktop.getByRole('dialog', { name: 'Lịch sử làm bài' });
+      await history.getByText('Khảo sát hồ nước', { exact: true }).waitFor();
+      await desktop.getByRole('button', { name: 'Đóng lịch sử' }).click();
+      await desktop.getByRole('button', { name: 'Khu trước' }).click();
 
       for (const [id, title] of [['zone-lesson-1', /Phân số/], ['zone-lesson-3', /Điện học/], ['zone-lesson-7', /La bàn/]] as const) {
         await desktop.locator(`[data-lesson-site="${id}"]`).click();
@@ -135,6 +158,16 @@ test('2.5D preview uses saved quiz, city and board state while classic stays the
       await desktop.locator('[data-scene-effect="upgrade"]').waitFor();
       assert.equal(await park.getAttribute('data-level'), '2');
       assert.match(await park.locator('img').first().getAttribute('src') ?? '', /park-upgraded\.webp$/);
+
+      await desktop.getByRole('button', { name: 'Cửa hàng', exact: true }).click();
+      const market = desktop.getByRole('dialog', { name: 'Vật phẩm môi trường' });
+      await market.waitFor();
+      await screenshot(desktop, 'cua-hang-2-5d-desktop.png');
+      await market.getByRole('article').filter({ hasText: 'Chổi quét rác' }).getByRole('button', { name: 'Mua 2 kim cương' }).click();
+      await market.getByRole('button', { name: 'Xác nhận mua' }).click();
+      await market.getByText('Vật phẩm đã vào túi đồ.', { exact: true }).waitFor();
+      assert.equal((await city.get()).get('inventory.broom'), 2);
+      await market.getByRole('button', { name: 'Đóng', exact: true }).click();
 
       for (const [action, effect] of [['Dọn rác', 'clean'], ['Trồng cây', 'plant']]) {
         await desktop.getByRole('button', { name: 'Cửa hàng', exact: true }).click();
@@ -212,10 +245,10 @@ test('2.5D preview uses saved quiz, city and board state while classic stays the
       await mobile.getByRole('dialog', { name: 'Board Game' }).waitFor();
       await screenshot(mobile, 'board-game-2-5d-mobile.png');
       assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
-      await mobile.goto(base);
+      await mobile.goto(new URL('?graphics=classic', base).href);
       await mobile.getByRole('button', { name: /BÀI 6: KHO LƯƠNG/ }).waitFor();
       assert.equal(await mobile.locator('.edu25d-camera').count(), 0);
-      if (output) writeFileSync(join(output, 'phase-1-metrics.json'), JSON.stringify({
+      if (output) writeFileSync(join(output, 'phases-2-6-metrics.json'), JSON.stringify({
         chromium: browser.version(), desktopMap: desktopFrames, desktopBoard: boardFrames, mobileMapReducedMotion: mobileFrames,
       }, null, 2));
     } finally {

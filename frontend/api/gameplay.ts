@@ -9,6 +9,8 @@ import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readE
 import { firebaseAdmin, FirebaseAdminConfigurationError } from '../server/firebaseAdmin.js';
 import { RequestError } from '../server/quizRules.js';
 import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, previewQuizQuestions, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz.js';
+import { loadLessonCatalog, saveCatalogLesson } from '../server/lessonCatalog.js';
+import type { StudentQuizHistory } from '../src/types/lessonCatalog.js';
 
 async function bodyFrom(req: IncomingMessage & { body?: unknown }): Promise<Record<string, unknown>> {
   if (Number(req.headers['content-length']) > 8192) throw new RequestError(413, 'Yêu cầu quá lớn.');
@@ -68,6 +70,8 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       managedLessonIds: Array.isArray(user.managedLessonIds) ? user.managedLessonIds : [],
     };
     const input = await bodyFrom(req);
+    if (input.action === 'lesson-catalog') return send(res, 200, await loadLessonCatalog(db, actor));
+    if (input.action === 'save-lesson') return send(res, 200, await saveCatalogLesson(db, actor, input));
     if (input.action === 'leaderboard') return send(res, 200, await leaderboard(db, actor.uid, actor.role === 'student'));
     if (input.action === 'visit-city') return send(res, 200, await visitCity(db, input.targetId));
     if (input.action === 'question-report') {
@@ -103,6 +107,13 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     if (input.action === 'save-setting') return send(res, 200, await saveQuizSetting(db, actor, input));
     if (actor.role !== 'student') throw new RequestError(403, 'Thao tác chỉ dành cho học sinh.');
     switch (input.action) {
+      case 'quiz-history': {
+        const snapshot = await db.collection('quiz_attempts').where('studentId', '==', actor.uid)
+          .orderBy('completedAt', 'desc').limit(30)
+          .select('zoneTitle', 'completedAt', 'correctCount', 'totalQuestions', 'coinsEarned', 'questionSource').get();
+        const rows = snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id }) as StudentQuizHistory);
+        return send(res, 200, rows);
+      }
       case 'exams': return send(res, 200, await listQuizExams(db, input.lessonId));
       case 'start': return send(res, 200, await startQuiz(db, actor.uid, input));
       case 'resume':

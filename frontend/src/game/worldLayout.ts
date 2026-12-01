@@ -1,19 +1,17 @@
-import type { SpriteKey } from './sprites';
-
 export const WORLD_WIDTH = 1200;
 export const WORLD_HEIGHT = 735;
 
 export interface WorldPoint { x: number; y: number }
-interface SiteArt extends WorldPoint { asset: SpriteKey; size: number; hue?: number; }
+interface SiteArt extends WorldPoint { size: number }
 
 export const lessonArt: Record<string, SiteArt> = {
-  'zone-lesson-1': { x: 405, y: 237, asset: 'library', size: 163 },
-  'zone-lesson-2': { x: 208, y: 371, asset: 'observatory', size: 158, hue: -24 },
-  'zone-lesson-3': { x: 837, y: 238, asset: 'lab', size: 179 },
-  'zone-lesson-4': { x: 373, y: 626, asset: 'library', size: 167, hue: 24 },
-  'zone-lesson-5': { x: 1001, y: 414, asset: 'park-upgraded', size: 178 },
-  'zone-lesson-6': { x: 824, y: 615, asset: 'lab', size: 171, hue: -37 },
-  'zone-lesson-7': { x: 622, y: 204, asset: 'observatory', size: 165 },
+  'zone-lesson-1': { x: 405, y: 237, size: 163 },
+  'zone-lesson-2': { x: 208, y: 371, size: 158 },
+  'zone-lesson-3': { x: 837, y: 238, size: 179 },
+  'zone-lesson-4': { x: 373, y: 626, size: 167 },
+  'zone-lesson-5': { x: 1001, y: 414, size: 178 },
+  'zone-lesson-6': { x: 824, y: 615, size: 171 },
+  'zone-lesson-7': { x: 622, y: 204, size: 165 },
 };
 
 export const plotArt: Record<string, WorldPoint> = {

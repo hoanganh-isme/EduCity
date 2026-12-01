@@ -6,6 +6,11 @@ import type { BoardRoll, BoardSettings, BoardTile } from '../types/board';
 import type { BuildTier, ConstructionSettings, Currency } from '../types/cityWorld';
 import type { CityHistoryEntry, EnvironmentSettings, ShopItem } from '../types/environment';
 import type { QuestionPerformance, ReportCursor, ReportFilter } from './questionReport';
+import type { CatalogLesson, StudentQuizHistory } from '../types/lessonCatalog';
+
+export class GameplayHttpError extends Error {
+  constructor(public readonly status: number, message: string) { super(message); }
+}
 
 async function request<T>(input: Record<string, unknown>): Promise<T> {
   const current = auth?.currentUser;
@@ -23,7 +28,8 @@ async function request<T>(input: Record<string, unknown>): Promise<T> {
     if (token && auth?.currentUser?.uid === current.uid) response = await send(token);
   }
   const data = await response.json().catch(() => undefined);
-  if (!response.ok || data === undefined) throw new Error(data?.error ?? 'Không thể kết nối tới máy chủ.');
+  if (!response.ok) throw new GameplayHttpError(response.status, data?.error ?? 'Không thể kết nối tới máy chủ.');
+  if (data === undefined) throw new Error('Không thể kết nối tới máy chủ.');
   return data as T;
 }
 
@@ -32,7 +38,14 @@ export const communityApi = {
   visitCity: (targetId: string) => request<VisitCity>({ action: 'visit-city', targetId }),
 };
 
+export const lessonCatalogApi = {
+  load: () => request<CatalogLesson[]>({ action: 'lesson-catalog' }),
+  save: (lesson: Pick<CatalogLesson, 'active' | 'order' | 'zone' | 'topic' | 'artType' | 'title' | 'shortLabel' | 'subtitle'> & { id?: string; requestId: string }) =>
+    request<{ id: string }>({ ...lesson, description: lesson.subtitle, action: 'save-lesson' }),
+};
+
 export const timedQuizApi = {
+  history: () => request<StudentQuizHistory[]>({ action: 'quiz-history' }),
   exams: (lessonId: string) => request<{ id: string; title: string }[]>({ action: 'exams', lessonId }),
   start: (lessonId: string, requestId: string, examId?: string) =>
     request<TimedQuiz>({ action: 'start', lessonId, requestId, examId }),

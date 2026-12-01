@@ -3,21 +3,25 @@ import { Dices, Recycle, X } from 'lucide-react';
 import type { BoardChallenge, BoardKind, BoardRoll, BoardTile } from '../types/board';
 import { playCelebrationSound, playClickSound, playDiceSound } from '../utils/soundEffects';
 import { Sprite, type SpriteKey } from './sprites';
+import { GameplayHttpError } from '../services/gameplayApi';
 import './scene.css';
 
 export interface AnimationReward { coinsGained: number; diamondsGained: number }
 type Roll = BoardRoll & AnimationReward;
 type Answer = AnimationReward & { correct: boolean; answer: string };
-type Stage = 'idle' | 'rolling' | 'moving' | 'resolving' | 'completed';
+type Stage = 'idle' | 'requesting' | 'rolling' | 'moving' | 'resolving' | 'completed';
+type PendingRoll = { id: string; version: number };
 
 interface Props {
   coins: number;
   diamonds: number;
   diceTurns: number;
   initialPosition: number;
+  playerId?: string;
+  boardVersion: number;
   tiles: BoardTile[];
   challenge?: BoardChallenge | null;
-  onRoll: (requestId: string) => Promise<Roll>;
+  onRoll: (requestId: string, expectedVersion?: number) => Promise<Roll>;
   onAnswer: (challengeId: string, choice: number | null, requestId: string) => Promise<Answer>;
   onClose: () => void;
 }
@@ -85,12 +89,12 @@ function DiceFace({ value, rolling }: { value: number | null; rolling: boolean }
   }, [rolling]);
   return <div className="edu25d-die" ref={face}
     role={value ? 'img' : undefined} aria-label={value ? `Xúc xắc ${value} điểm` : undefined}>
-    {value || rolling ? Array.from({ length: 9 }, (_, index) =>
-      <i key={index} className={pips[value ?? 5]?.includes(index) ? 'is-pip' : ''} />) : <Dices aria-hidden="true" />}
+    {value && !rolling ? Array.from({ length: 9 }, (_, index) =>
+      <i key={index} className={pips[value]?.includes(index) ? 'is-pip' : ''} />) : <Sprite asset="die" />}
   </div>;
 }
 
-export function BoardScene({ coins, diamonds, diceTurns, initialPosition, tiles, challenge, onRoll, onAnswer, onClose }: Props) {
+export function BoardScene({ coins, diamonds, diceTurns, initialPosition, playerId, boardVersion, tiles, challenge, onRoll, onAnswer, onClose }: Props) {
   const [cursor, setCursor] = useState(initialPosition);
   const [stage, setStage] = useState<Stage>(challenge ? 'resolving' : 'idle');
   const [value, setValue] = useState<number | null>(null);
@@ -100,11 +104,20 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, tiles,
   const [hasError, setHasError] = useState(false);
   const busy = useRef(false);
   const active = useRef<AbortController | null>(null);
-  const rollRequest = useRef<string | null>(null);
+  const receiptKey = playerId ? `educity-board-request:${playerId}` : null;
+  const [rollRequest, setRollRequest] = useState<PendingRoll | null>(() => {
+    if (!receiptKey) return null;
+    try {
+      const record = JSON.parse(sessionStorage.getItem(receiptKey) ?? 'null') as PendingRoll | null;
+      if (record && record.version === boardVersion && typeof record.id === 'string') return record;
+      sessionStorage.removeItem(receiptKey);
+    } catch { /* Storage is optional. */ }
+    return null;
+  });
   const answerRequest = useRef<{ challenge: string; choice: number | null; id: string } | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const challengeTitle = useRef<HTMLHeadingElement>(null);
-  const animating = stage === 'rolling' || stage === 'moving';
+  const animating = stage === 'requesting' || stage === 'rolling' || stage === 'moving';
   const challengeOpen = Boolean(challenge && !animating);
   const currentTile = tiles.find(({ index }) => index === (animating ? cursor : initialPosition)) ?? tiles[0];
   const point = currentTile ? tilePoint(currentTile) : { x: 50, y: 50 };
@@ -135,22 +148,34 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, tiles,
     }
   }
 
+  function rememberRoll(record: PendingRoll | null) {
+    setRollRequest(record);
+    if (!receiptKey) return;
+    try {
+      if (record) sessionStorage.setItem(receiptKey, JSON.stringify(record));
+      else sessionStorage.removeItem(receiptKey);
+    } catch { /* The in-memory receipt still covers retries in this session. */ }
+  }
+
   async function roll() {
-    if (busy.current || challenge || (diceTurns <= 0 && !rollRequest.current)) return;
+    if (busy.current || challenge || (diceTurns <= 0 && !rollRequest)) return;
     busy.current = true;
-    setStage('rolling');
+    setStage('requesting');
     setCursor(initialPosition);
     setValue(null);
     setReward(null);
     setHasError(false);
-    setMessage('Đang tung xúc xắc…');
-    playDiceSound();
+    setMessage('Đang xác nhận lượt tung…');
     const controller = new AbortController();
     active.current = controller;
-    rollRequest.current ??= crypto.randomUUID();
+    const pending = rollRequest ?? { id: crypto.randomUUID(), version: boardVersion };
+    rememberRoll(pending);
     try {
-      const result = await onRoll(rollRequest.current);
-      rollRequest.current = null;
+      const result = await onRoll(pending.id, pending.version);
+      rememberRoll(null);
+      if (controller.signal.aborted) return;
+      setStage('rolling');
+      playDiceSound();
       if (!await waitForMotion(380, controller.signal)) return;
       setValue(result.roll);
       setCursor(result.start);
@@ -171,6 +196,7 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, tiles,
       setStage('completed');
       showReward(result);
     } catch (error) {
+      if (error instanceof GameplayHttpError && error.status >= 400 && error.status < 500 && error.status !== 429) rememberRoll(null);
       if (!controller.signal.aborted) {
         setMessage(error instanceof Error ? error.message : 'Không thể tung xúc xắc.');
         setHasError(true);
@@ -231,7 +257,8 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, tiles,
         <button type="button" className="edu25d-icon-button" aria-label="Đóng Board Game" disabled={answering} onClick={onClose} ref={closeButton}><X /></button>
       </header>
       <div className={`edu25d-board-stage ${animating ? 'is-animating' : ''}`} data-board-stage={challengeOpen ? 'resolving' : stage}>
-        <div className="edu25d-board-pond" aria-hidden="true"><span /></div>
+        <div className="edu25d-board-pond" aria-hidden="true" />
+        <Sprite asset="bridge" className="edu25d-board-bridge" />
         <Sprite asset="tree" className="edu25d-board-tree edu25d-board-tree--left" />
         <Sprite asset="tree" className="edu25d-board-tree edu25d-board-tree--right" />
         <Sprite asset="flowers" className="edu25d-board-flower edu25d-board-flower--left" />
@@ -258,8 +285,8 @@ export function BoardScene({ coins, diamonds, diceTurns, initialPosition, tiles,
           <p role={hasError ? 'alert' : 'status'}>{message}</p>
         </div>
         <button type="button" className="edu25d-action edu25d-action--gold" onClick={roll}
-          disabled={animating || answering || challengeOpen || (diceTurns <= 0 && !rollRequest.current)}>
-          <Dices size={20} /> {animating ? 'Đang di chuyển…' : diceTurns > 0 ? 'Tung xúc xắc' : rollRequest.current ? 'Thử lại' : 'Hết lượt'}
+          disabled={animating || answering || challengeOpen || (diceTurns <= 0 && !rollRequest)}>
+          <Dices size={20} /> {stage === 'requesting' ? 'Đang xác nhận…' : animating ? 'Đang di chuyển…' : rollRequest ? 'Thử lại lượt tung' : diceTurns > 0 ? 'Tung xúc xắc' : 'Hết lượt'}
         </button>
       </div>
       {challenge && challengeOpen && <section className="edu25d-challenge" aria-labelledby="edu25d-challenge-title">

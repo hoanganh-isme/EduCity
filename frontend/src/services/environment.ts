@@ -35,8 +35,8 @@ export function addInventory(city: StudentProfile, itemId: string): StudentProfi
   return { ...city, inventory: { ...city.inventory, [itemId]: previous + 1 } };
 }
 
-export function useShopItem(city: StudentProfile, item: ShopItem, zoneId: string): StudentProfile {
-  if (!ISLAND_ZONES.some(({ id }) => id === zoneId)) throw new Error('Hãy chọn đúng khu vực.');
+export function useShopItem(city: StudentProfile, item: ShopItem, zoneId: string, catalogZone = false): StudentProfile {
+  if (!catalogZone && !ISLAND_ZONES.some(({ id }) => id === zoneId)) throw new Error('Hãy chọn đúng khu vực.');
   const count = city.inventory?.[item.id] ?? 0;
   if (count < 1) throw new Error('Bạn không có vật phẩm này trong túi.');
   const present = city.litter?.[zoneId] ?? 0;

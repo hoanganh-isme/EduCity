@@ -10,6 +10,7 @@ import type { BoardRoll, ChallengeSetting } from '../src/types/board.js';
 import { BOARD_PATH, readBoard } from './boardSettings.js';
 import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop } from './citySettings.js';
 import { documentId, RequestError } from './quizRules.js';
+import { isDefaultLesson, readCatalogLesson } from './lessonCatalog.js';
 
 export async function cityAction(db: Firestore, uid: string, input: Record<string, unknown>) {
   const { kind } = input;
@@ -99,7 +100,11 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
             patch = buyShopItem(settled, item, input.currency);
             historyLabel = `Mua ${item.name}`;
           } else {
-            patch = useShopItem(settled, item, documentId(input.zoneId));
+            const zoneId = documentId(input.zoneId);
+            if (!isDefaultLesson(zoneId)) {
+              readCatalogLesson(zoneId, (await tx.get(db.doc(`lessons/${zoneId}`))).data());
+            }
+            patch = useShopItem(settled, item, zoneId, true);
             historyLabel = `Sử dụng ${item.name}`;
           }
           break;
