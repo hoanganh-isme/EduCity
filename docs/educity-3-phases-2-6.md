@@ -2,7 +2,7 @@
 
 ## Bản giao diện 2.5D
 
-Giao diện học sinh mặc định dùng bản đồ 2.5D. Thêm `?graphics=classic` để mở bố cục cũ trong cùng bản build. Menu tài khoản có liên kết tương ứng. Dashboard giáo viên giữ bố cục quản lý và dùng màu nhận diện mới.
+Giao diện học sinh mặc định dùng bản đồ 2.5D. Trên màn hình Đảo của em, địa điểm học tập và ô xây dựng cùng tương tác trên một bản đồ. Thêm `?graphics=classic` để mở bố cục cũ trong cùng bản build. Menu tài khoản có liên kết tương ứng. Dashboard giáo viên giữ bố cục quản lý và dùng màu nhận diện mới.
 
 | Phase | Phạm vi |
 | --- | --- |

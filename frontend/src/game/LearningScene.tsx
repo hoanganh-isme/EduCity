@@ -80,7 +80,6 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
   const previous = useRef(student);
   const [burst, setBurst] = useState<{ revision: number; effects: Effect[] } | null>(null);
   const [district, setDistrict] = useState(0);
-  const [cityMode, setCityMode] = useState(false);
   const [heartPending, setHeartPending] = useState(false);
   const [visitMessage, setVisitMessage] = useState('');
   const districts = useMemo(() => arrangeLessons(zones), [zones]);
@@ -131,12 +130,12 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
     finally { setHeartPending(false); }
   }
 
-  return <main className={`edu25d-content ${cityMode ? 'edu25d-city-mode' : ''}`}>
+  return <main className="edu25d-content">
     <div className="edu25d-heading">
-      <div><span className="edu25d-overline"><MapPin size={15} /> Thành phố của {student.name}</span>
-        <h1>{visit ? 'Thăm thành phố' : cityMode ? 'Thành phố của em' : 'Đảo học tập'}</h1>
+      <div>
+        <h1>{visit ? `Đảo của ${student.name}` : 'Đảo của em'}</h1>
         <p>{visit ? `${student.greenIndex}% Xanh · ${student.competitionScore} Đồ Sộ`
-          : cityMode ? 'Chọn ô đất hoặc công trình để xây dựng và nâng cấp.' : 'Chọn công trình để mở bài học hoặc chăm sóc thành phố của em.'}</p>
+          : 'Chọn địa điểm để học, ô đất để xây hoặc công trình để nâng cấp.'}</p>
       </div>
       <div className="edu25d-mission">
         <Sprite asset="trophy" />
@@ -145,25 +144,23 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
         </div>
       </div>
     </div>
-    {visit ? <div className="edu25d-map-modes">
+    {visit ? <div className="edu25d-map-toolbar">
       <button type="button" onClick={visit.onExitVisit}><ArrowLeft size={17} /> Về đảo của em</button>
       <button type="button" disabled={heartPending || visit.hasLiked || visit.heartsUsed >= visit.maxHearts} onClick={sendHeart}>
         <Heart size={17} /> {visit.hasLiked ? 'Đã thả tim' : 'Thả tim'} · {visit.heartsUsed}/{visit.maxHearts}
       </button>
       {visitMessage && <span role="status">{visitMessage}</span>}
-    </div> : <nav aria-label="Chế độ bản đồ" className="edu25d-map-modes">
-      <button type="button" aria-pressed={!cityMode} onClick={() => setCityMode(false)}><BookOpen size={16} /> Học tập</button>
-      <button type="button" aria-pressed={cityMode} onClick={() => setCityMode(true)}><Hammer size={16} /> Thành phố</button>
-      <div className="edu25d-city-stats" aria-label="Thành tích của em">
+    </div> : <div className="edu25d-map-toolbar">
+      <div className="edu25d-city-stats" role="group" aria-label="Thành tích của em">
         <span>{student.learningScore ?? 0} điểm học tập</span> <span>{student.competitionScore} Đồ Sộ</span>
         {rank !== null && <button type="button" aria-label={`Xếp hạng ${rank}`} onClick={onLeaderboard}><Trophy size={14} /> #{rank}</button>}
       </div>
-      {!cityMode && districts.length > 1 && <div className="edu25d-district">
+      {districts.length > 1 && <div className="edu25d-district" role="group" aria-label="Khu học tập">
         <button type="button" aria-label="Khu trước" disabled={districtIndex === 0} onClick={() => setDistrict(districtIndex - 1)}><ChevronLeft size={18} /></button>
         <span aria-live="polite">Khu {districtIndex + 1}/{districts.length}</span>
         <button type="button" aria-label="Khu tiếp theo" disabled={districtIndex + 1 >= districts.length} onClick={() => setDistrict(districtIndex + 1)}><ChevronRight size={18} /></button>
       </div>}
-    </nav>}
+    </div>}
     {!visit && dirty && <div role="status" className="edu25d-environment-warning">
       <CircleAlert size={20} /> Chỉ số Xanh thấp. Dọn rác hoặc trồng cây để phục hồi thành phố.
       <button type="button" onClick={onCleanup}>Mở túi đồ <ChevronRight size={15} /></button>

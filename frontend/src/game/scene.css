@@ -77,7 +77,6 @@
 
 .edu25d-content { max-width: 1450px; margin: auto; padding: clamp(15px, 2.2vw, 30px) clamp(12px, 3vw, 38px) 30px; }
 .edu25d-heading { display: flex; align-items: end; gap: 16px; justify-content: space-between; margin: 0 0 15px; }
-.edu25d-overline { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #276f58; font-weight: 800; }
 .edu25d-heading h1, .edu25d-board-header h2 { margin: 2px 0; font-weight: 950; letter-spacing: -.055em; line-height: 1.1; }
 .edu25d-heading h1 { font-size: clamp(30px, 4vw, 48px); }
 .edu25d-heading p { color: var(--edu-muted); font-size: 14px; margin-top: 4px; }
@@ -147,11 +146,11 @@
 .edu25d-plaza { --site-width: 176px; }
 .edu25d-plaza > .edu25d-sign { background: #fff2cc; border-color: #ffdd86; }
 .edu25d-plot { min-height: 46px; }
-.edu25d-plot .edu25d-sign { padding: 2px 5px; font-size: 12px; }
+.edu25d-plot .edu25d-sign { padding: 2px 5px; font-size: 12px; background: #fff5d5; border-color: #f3db9b; }
 .edu25d-plot > .edu25d-plot-art.edu25d-level-3 { transform: scale(1.12); }
 .edu25d-plot-empty {
   width: 45px; height: 37px; display: grid; place-items: center; border: 2px dashed #f9efce;
-  border-radius: 42%; background: #53894e; color: #fffce7; box-shadow: 0 4px #568c4b49;
+  border-radius: 42%; background: #437846; color: #fffce7; box-shadow: 0 0 0 3px #f9efb185, 0 4px #568c4b49;
 }
 .edu25d-plot-empty svg { width: 19px; height: 19px; }
 .edu25d-plot .edu25d-scaffold { position: absolute; max-width: 80px; bottom: 13px; left: 8px; filter: drop-shadow(0 3px 1px #714f3947); }
@@ -276,23 +275,19 @@
 .edu25d-challenge-options button:hover, .edu25d-challenge-skip:hover { background: #fff0ca; }
 .edu25d-challenge-skip { justify-self: start; }
 
-.edu25d-map-modes {
+.edu25d-map-toolbar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px;
 }
-.edu25d-map-modes button {
+.edu25d-map-toolbar button {
   min-height: 37px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding: 5px 12px; border-radius: 12px; color: #205844; background: #f7fcec;
   border: 1px solid #d5e9c8; font-size: 13px; font-weight: 850;
 }
-.edu25d-map-modes button[aria-pressed="true"] { color: #fff; background: #257b56; border-color: #257b56; box-shadow: inset 0 -3px #165d40; }
 .edu25d-district { display: flex; align-items: center; margin-inline-start: auto; gap: 5px; color: #255844; font-size: 12px; font-weight: 850; }
 .edu25d-district button { width: 36px; padding-inline: 3px; }
 .edu25d-city-stats { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: #2d5d49; font-size: 11px; font-weight: 800; }
 .edu25d-city-stats span { border-radius: 100px; background: #edf7da; padding: 3px 7px; }
 .edu25d-city-stats button { min-height: 30px; }
-.edu25d-city-mode .edu25d-site-anchor .edu25d-sign { opacity: .78; }
-.edu25d-city-mode .edu25d-plot { --site-width: 116px; }
-.edu25d-city-mode .edu25d-plot-empty { border-color: #fffad4; background: #437846; box-shadow: 0 0 0 4px #f9efb185; }
 .edu25d-site.is-studying .edu25d-sign { background: #e0f2ff; border-color: #addcf3; }
 .edu25d-site-anchor .edu25d-site:disabled { opacity: 1; }
 .edu25d-fountain-glint {
@@ -412,7 +407,7 @@
   .edu25d-hud-actions .edu25d-action--quiet { margin-right: auto; }
   .edu25d-hud-actions .edu25d-icon-button, .edu25d-account summary { width: 37px; height: 37px; }
   .edu25d-heading { align-items: start; gap: 5px; }
-  .edu25d-heading p, .edu25d-overline { font-size: 11px; }
+  .edu25d-heading p { font-size: 11px; }
   .edu25d-heading h1 { line-height: 1.1; }
   .edu25d-mission { min-width: auto; padding: 5px; gap: 3px; border-radius: 11px; }
   .edu25d-mission img { width: 20px; }

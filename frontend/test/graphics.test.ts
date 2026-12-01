@@ -70,7 +70,7 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
     await page.getByLabel(/Tên tài khoản/).fill(username);
     await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-    await page.getByRole('heading', { name: 'Đảo học tập', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Đảo của em', exact: true }).waitFor();
   }
 
   async function screenshot(page: Page, file: string) {
@@ -105,11 +105,14 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       desktop.on('pageerror', (error) => errors.push(error.message));
       await signIn(desktop, url);
       const world = desktop.locator('.edu25d-camera-world');
+      const park = desktop.locator('[data-plot="plot-1"]');
+      assert.equal(await desktop.getByRole('button', { name: /^(Học tập|Thành phố)$/ }).count(), 0);
       const inspectMap = desktop.getByRole('button', { name: /BÀI 1: PHÂN SỐ/ }).first();
       await inspectMap.locator('img').evaluate((image) => (image as HTMLImageElement).decode());
       await screenshot(desktop, 'moi-truong-2-5d.png');
       const desktopFrames = output ? await readFrames(desktop) : null;
       await desktop.getByRole('button', { name: 'Khu tiếp theo' }).click();
+      await park.waitFor({ state: 'visible' });
       await desktop.locator('[data-lesson-site="graphics-catalog"]').click();
       await desktop.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
       await desktop.getByText('Nên làm gì để bảo vệ hồ?', { exact: true }).waitFor();
@@ -144,7 +147,6 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       await desktop.getByRole('button', { name: 'Đặt lại bản đồ' }).click();
       assert.equal(await world.getAttribute('data-zoom'), '1.00');
 
-      const park = desktop.locator('[data-plot="plot-1"]');
       await park.click();
       await desktop.getByRole('button', { name: /Nâng cấp · 45 xu/ }).click();
       await desktop.getByRole('heading', { name: 'Đang thi công lên Lv.2' }).waitFor();
