@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { LocateFixed, Minus, Plus } from 'lucide-react';
+import { LocateFixed, Minus, Pause, Play, Plus } from 'lucide-react';
 import { WORLD_HEIGHT, WORLD_WIDTH } from './worldLayout';
 
 const initial = { x: 0, y: 0, zoom: 1 };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 type Point = { x: number; y: number };
 
-export function WorldCamera({ children }: { children: ReactNode }) {
+export function WorldCamera({ children, motionPaused, onToggleMotion }: {
+  children: ReactNode;
+  motionPaused: boolean;
+  onToggleMotion: () => void;
+}) {
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: WORLD_WIDTH, height: WORLD_HEIGHT });
   const [pose, setPose] = useState(initial);
@@ -15,6 +19,7 @@ export function WorldCamera({ children }: { children: ReactNode }) {
   const origin = useRef<Point | null>(null);
   const blockClick = useRef(false);
   const fit = Math.min(size.width / WORLD_WIDTH, size.height / WORLD_HEIGHT);
+  const motionAction = motionPaused ? 'Bật chuyển động trên đảo' : 'Tạm dừng chuyển động trên đảo';
 
   useEffect(() => {
     const element = frame.current;
@@ -76,7 +81,7 @@ export function WorldCamera({ children }: { children: ReactNode }) {
     }
   }
 
-  return <div aria-label="Bản đồ tương tác" className={`edu25d-camera ${dragging ? 'is-dragging' : ''}`}
+  return <div aria-label="Bản đồ tương tác" className={`edu25d-camera ${dragging ? 'is-dragging' : ''} ${motionPaused ? 'is-motion-paused' : ''}`}
     ref={frame} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
     onLostPointerCapture={end} onPointerLeave={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) end(event); }}
     onClickCapture={(event) => {
@@ -91,6 +96,8 @@ export function WorldCamera({ children }: { children: ReactNode }) {
         `translate(calc(-50% + ${pose.x}px), calc(-50% + ${pose.y}px)) scale(${fit * pose.zoom})` }}>
       {children}
     </div>
+    <button type="button" className="edu25d-motion-toggle" data-camera-control
+      aria-label={motionAction} title={motionAction} onClick={onToggleMotion}>{motionPaused ? <Play /> : <Pause />}</button>
     <div className="edu25d-camera-tools" data-camera-control>
       <button type="button" aria-label="Thu nhỏ" title="Thu nhỏ" disabled={pose.zoom <= 1} onClick={() => adjust({ scale: 1 / 1.25 })}><Minus /></button>
       <button type="button" aria-label="Đặt lại bản đồ" title="Đặt lại bản đồ" onClick={() => setPose(initial)}><LocateFixed /></button>

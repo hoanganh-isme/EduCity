@@ -107,11 +107,22 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       const world = desktop.locator('.edu25d-camera-world');
       const park = desktop.locator('[data-plot="plot-1"]');
       assert.equal(await desktop.getByRole('button', { name: /^(Học tập|Thành phố)$/ }).count(), 0);
+      const flock = desktop.locator('.edu25d-flock');
+      assert(await flock.evaluate(async (element) => {
+        const before = element.getBoundingClientRect().x;
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        return element.getBoundingClientRect().x !== before;
+      }));
+      await desktop.getByRole('button', { name: 'Tạm dừng chuyển động trên đảo' }).click();
+      assert.equal(await flock.evaluate((element) => getComputedStyle(element).animationPlayState), 'paused');
       const inspectMap = desktop.getByRole('button', { name: /BÀI 1: PHÂN SỐ/ }).first();
       await inspectMap.locator('img').evaluate((image) => (image as HTMLImageElement).decode());
       await screenshot(desktop, 'moi-truong-2-5d.png');
       const desktopFrames = output ? await readFrames(desktop) : null;
       await desktop.getByRole('button', { name: 'Khu tiếp theo' }).click();
+      assert.equal(await flock.evaluate((element) => getComputedStyle(element).animationPlayState), 'paused');
+      await desktop.getByRole('button', { name: 'Bật chuyển động trên đảo' }).click();
+      assert.equal(await flock.evaluate((element) => getComputedStyle(element).animationPlayState), 'running');
       await park.waitFor({ state: 'visible' });
       await desktop.locator('[data-lesson-site="graphics-catalog"]').click();
       await desktop.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
@@ -238,6 +249,8 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
       await signIn(mobile, url);
       assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
+      assert.equal(await mobile.locator('.edu25d-cloud').first().evaluate((element) => getComputedStyle(element).animationName), 'none');
+      assert.equal(await mobile.getByRole('button', { name: 'Tạm dừng chuyển động trên đảo' }).count(), 0);
       const storeButton = mobile.getByRole('button', { name: 'Cửa hàng', exact: true });
       const storePosition = await storeButton.boundingBox();
       assert(storePosition && storePosition.x >= 0 && storePosition.x + storePosition.width <= 390);

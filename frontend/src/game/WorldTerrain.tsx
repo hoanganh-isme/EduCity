@@ -44,8 +44,10 @@ export function WorldTerrain({ greenIndex }: { greenIndex: number }) {
       <path d="M0 502C79 489 153 518 161 561S125 591 113 632c-7 35 55 55 82 103H0Z"
         fill="#cfae75" stroke="#86bd56" strokeWidth="21" />
       <path d="M0 507C83 497 148 526 150 561S119 585 105 627c-13 39 57 68 73 108H0Z" fill="url(#edu25d-pond)" />
-      <g className="edu25d-waterline" fill="none" stroke="#aef9f7" strokeWidth="3" strokeLinecap="round">
-        <path d="M8 552q37-8 67 4m-64 35q25-5 44 0m-34 76q38-6 71 1m-63 31q57-7 108 13" />
+      <g fill="none" stroke="#d0fffb" strokeWidth="4" strokeLinecap="round">
+        <path className="edu25d-waterline edu25d-ambient-motion" d="M8 552q37-8 67 4m-34 111q31-6 58 1" />
+        <path className="edu25d-waterline edu25d-waterline--late edu25d-ambient-motion"
+          d="M11 592q25-5 44 0m-13 112q46-5 84 8" />
       </g>
       <g fill="none" strokeLinecap="round">
         {roads.map((d) => <path key={d} d={d} transform="translate(0 4)" stroke="#79b54f" strokeWidth="22" opacity=".4" />)}
@@ -60,13 +62,18 @@ export function WorldTerrain({ greenIndex }: { greenIndex: number }) {
           <path key={x} d={`M${x} ${y}q2-10 7-12l-1 9q6-6 11-4l-9 10z`} />)}
       </g>
     </svg>
+    <div className="edu25d-flock edu25d-ambient-motion" aria-hidden="true">
+      <span><i className="edu25d-bird-wings edu25d-ambient-motion" /></span>
+      <span><i className="edu25d-bird-wings edu25d-ambient-motion" /></span>
+      <span><i className="edu25d-bird-wings edu25d-ambient-motion" /></span>
+    </div>
     {([ [150, 117, 167], [466, 78, 102], [872, 92, 141], [1100, 132, 183] ] as const).map(([x, y, width], index) =>
       <div key={x} className="edu25d-ambient" style={{ left: x, top: y, width }}>
-        <Sprite asset="cloud" className="edu25d-cloud" style={{ animationDelay: `-${index * 4}s` }} />
+        <Sprite asset="cloud" className="edu25d-cloud edu25d-ambient-motion" style={{ animationDelay: `-${index * 4}s` }} />
       </div>)}
     {groves.map(([x, y, width], index) =>
       <div className="edu25d-ambient" key={x} style={{ left: x, top: y, width, zIndex: y }}>
-        <Sprite asset="tree" className={index % 3 === 0 ? 'edu25d-sway' : undefined}
+        <Sprite asset="tree" className={index % 3 === 0 ? 'edu25d-sway edu25d-ambient-motion' : undefined}
           style={{ animationDelay: `-${index * .61}s` }} />
       </div>)}
     {gardens.map(([x, y, width]) =>

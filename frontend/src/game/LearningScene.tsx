@@ -26,6 +26,7 @@ interface Props {
 
 type Effect = { kind: 'upgrade' | 'clean' | 'plant'; point: WorldPoint; green?: number };
 const slots = Object.entries(lessonArt);
+const motionPreferenceKey = 'educity-island-motion-paused';
 
 function arrangeLessons(zones: IslandZoneMeta[]) {
   const districts = [];
@@ -80,6 +81,10 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
   const previous = useRef(student);
   const [burst, setBurst] = useState<{ revision: number; effects: Effect[] } | null>(null);
   const [district, setDistrict] = useState(0);
+  const [motionPaused, setMotionPaused] = useState(() => {
+    try { return localStorage.getItem(motionPreferenceKey) === 'true'; }
+    catch { return false; }
+  });
   const [heartPending, setHeartPending] = useState(false);
   const [visitMessage, setVisitMessage] = useState('');
   const districts = useMemo(() => arrangeLessons(zones), [zones]);
@@ -120,6 +125,13 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
   const lessons = currentLessons.map((site) => ({ ...site, done: doneIds.has(site.zone.id) }));
   const completed = zones.filter(({ id }) => doneIds.has(id)).length;
   const dirty = student.greenIndex < warningThreshold;
+
+  function toggleMotion() {
+    const next = !motionPaused;
+    setMotionPaused(next);
+    try { localStorage.setItem(motionPreferenceKey, String(next)); }
+    catch { /* The setting still applies to this map. */ }
+  }
 
   async function sendHeart() {
     if (!visit || heartPending) return;
@@ -165,11 +177,17 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
       <CircleAlert size={20} /> Chỉ số Xanh thấp. Dọn rác hoặc trồng cây để phục hồi thành phố.
       <button type="button" onClick={onCleanup}>Mở túi đồ <ChevronRight size={15} /></button>
     </div>}
-    <WorldCamera key={districtIndex}>
+    <WorldCamera key={districtIndex} motionPaused={motionPaused} onToggleMotion={toggleMotion}>
       <WorldTerrain greenIndex={student.greenIndex} />
       <button type="button" className="edu25d-site edu25d-plaza" style={project(plaza)} onClick={onLeaderboard}
         aria-label="Quảng trường thành tích, mở bảng xếp hạng">
-        <Sprite asset="plaza" /><i className="edu25d-fountain-glint" aria-hidden="true" /><span className="edu25d-sign">Quảng trường thành tích</span>
+        <Sprite asset="plaza" />
+        <span className="edu25d-fountain-motion" aria-hidden="true">
+          <i className="edu25d-fountain-flow edu25d-ambient-motion" />
+          <i className="edu25d-fountain-flow edu25d-ambient-motion" />
+          <i className="edu25d-fountain-glint edu25d-ambient-motion" />
+        </span>
+        <span className="edu25d-sign">Quảng trường thành tích</span>
       </button>
       {lessons.map(({ zone, art, done }) => {
         const trash = student.litter?.[zone.id] ?? 0;
