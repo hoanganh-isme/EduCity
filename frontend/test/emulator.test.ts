@@ -45,14 +45,22 @@ async function createAccount(name: string, role: 'student' | 'teacher' | 'admin'
   return account;
 }
 
-async function post(token: string, body: Record<string, unknown>, expected = 200) {
-  const response = await fetch(url, {
+async function post(token: string, body: Record<string, unknown>, expected = 200, endpoint = url) {
+  const response = await fetch(endpoint, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   const value = await response.json();
   assert.equal(response.status, expected, JSON.stringify(value));
   return value;
+}
+
+async function listen(api: typeof server) {
+  api.listen(0, '127.0.0.1');
+  await once(api, 'listening');
+  const address = api.address();
+  assert(address && typeof address !== 'string');
+  return `http://127.0.0.1:${address.port}/api/gameplay`;
 }
 
 before(async () => {
@@ -73,15 +81,7 @@ before(async () => {
   }
   bank.set(db.doc('exams/exam-1'), { lessonId: zone, isActive: true, title: 'Đề thử nghiệm', questionIds: ['qa', 'qb', 'qc'] });
   await bank.commit();
-  if (artifactUrl) {
-    url = artifactUrl;
-    return;
-  }
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert(address && typeof address !== 'string');
-  url = `http://127.0.0.1:${address.port}/api/gameplay`;
+  url = artifactUrl ?? await listen(server);
 });
 
 test('registration reserves the username bound to the signed-in account', async () => {
@@ -127,13 +127,16 @@ test('leaderboard returns a real rank outside the top ten and visits expose disp
 
 test('API reports a Firebase project mismatch as server configuration', async () => {
   const previous = process.env.VITE_FIREBASE_PROJECT_ID;
+  // The native artifact runs in its own process, so this check needs an in-process handler.
+  const local = artifactUrl ? createServer(handler) : undefined;
   process.env.VITE_FIREBASE_PROJECT_ID = 'demo-different-project';
   try {
-    const response = await post(student.idToken, { action: 'leaderboard' }, 503);
+    const response = await post(student.idToken, { action: 'leaderboard' }, 503, local ? await listen(local) : url);
     assert.match(response.error, /Project ID/);
   } finally {
     if (previous === undefined) delete process.env.VITE_FIREBASE_PROJECT_ID;
     else process.env.VITE_FIREBASE_PROJECT_ID = previous;
+    if (local?.listening) await new Promise<void>((resolve, reject) => local.close((error) => error ? reject(error) : resolve()));
   }
 });
 
