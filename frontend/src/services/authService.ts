@@ -105,7 +105,7 @@ function requireFirebaseAuth() {
 
 function normalizeRole(role: unknown): UserRole {
   if (role === 'teacher' || role === 'admin' || role === 'student') return role;
-  throw new Error('Tài khoản này chưa có vai trò hợp lệ trong EduCity.');
+  throw new Error('Tài khoản này chưa có vai trò hợp lệ trong MATHZONE.');
 }
 
 async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
@@ -117,7 +117,7 @@ async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
   return {
     uid,
     username: data.username ?? '',
-    displayName: data.displayName ?? 'Người dùng EduCity',
+    displayName: data.displayName ?? 'Người dùng MATHZONE',
     phone: data.phone ?? '',
     role: normalizeRole(data.role),
     createdAt: data.createdAt,

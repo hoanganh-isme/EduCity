@@ -80,7 +80,7 @@ export function QuizHistoryDialog({ onClose }: { onClose: () => void }) {
           {rows.map((row) => {
             const date = new Date(row.completedAt);
             return <li key={row.id} data-incomplete={row.correctCount < row.totalQuestions || undefined}>
-              <div><button type="button" className="font-bold underline" onClick={() => openAttempt(row.id)}>{row.zoneTitle || 'Bài học EduCity'}</button><p>
+              <div><button type="button" className="font-bold underline" onClick={() => openAttempt(row.id)}>{row.zoneTitle || 'Bài học MATHZONE'}</button><p>
                 {Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()}>{date.toLocaleString('vi-VN')}</time>}
                 {row.questionSource === 'builtin' && ' · Luyện tập'}
               </p></div>

@@ -59,7 +59,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSwitchToLogin }) =
 
     try {
       await register(username, password, phone, displayName);
-      setSuccessMessage('Đăng ký thành công! Đang chuyển vào EduCity...');
+      setSuccessMessage('Đăng ký thành công! Đang chuyển vào MATHZONE...');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Đăng ký thất bại. Vui lòng thử lại.');
     } finally {
@@ -78,10 +78,10 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSwitchToLogin }) =
             🏝️
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            Đăng ký tài khoản EduCity
+            Đăng ký tài khoản MATHZONE
           </h1>
           <p className="mt-1 text-xs text-slate-600 sm:text-sm">
-            Tạo tài khoản mới để bắt đầu hành trình xây dựng Đảo Xanh
+            Tạo tài khoản để bắt đầu xây dựng thành phố xanh
           </p>
         </div>
 

@@ -6,6 +6,7 @@ import { chromium, type Locator, type Page } from 'playwright-core';
 import { createServer } from 'vite';
 import { firebaseAdmin } from '../server/firebaseAdmin';
 import { BOARD_LAYOUT_VERSION, defaultBoardTiles, noBoardEffect, type BoardRoll } from '../src/types/board';
+import { defaultEnergySettings } from '../src/types/energy';
 
 async function readFrames(page: Page) {
   return page.evaluate(async () => {
@@ -44,6 +45,8 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
   const city = db.doc(`students/${uid}`);
   const board = db.doc('game_settings/board');
   const previousBoard = await board.get();
+  const energyDoc = db.doc('game_settings/energy');
+  const previousEnergy = await energyDoc.get();
   const seed = db.batch();
   seed.set(db.doc(`users/${uid}`), { role: 'student', username, displayName: name });
   seed.set(db.doc(`users/${teacher.uid}`), { role: 'teacher', username: teacherName, displayName: 'Giáo viên kiểm thử' });
@@ -71,7 +74,7 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
     await page.getByLabel(/Tên tài khoản/).fill(username);
     await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-    await page.getByRole('heading', { name: 'Đảo của em', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Thành phố của em', exact: true }).waitFor();
   }
 
   async function screenshot(page: Page, file: string) {
@@ -118,14 +121,19 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
     try {
       const url = base;
       const desktop = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
+      desktop.setDefaultTimeout(20_000);
       await desktop.addInitScript(() => localStorage.setItem('educity-island-motion-paused', 'true'));
       const errors: string[] = [];
       desktop.on('pageerror', (error) => errors.push(error.message));
       await signIn(desktop, url);
+      await desktop.setViewportSize({ width: 900, height: 850 });
+      await desktop.getByRole('group', { name: 'Năng lượng 20/20' }).waitFor();
+      assert.equal(await desktop.evaluate(() => document.documentElement.scrollWidth), 900);
+      await desktop.setViewportSize({ width: 1440, height: 1050 });
       const world = desktop.locator('.edu25d-camera-world');
       const park = desktop.locator('[data-plot="plot-1"]');
       assert.equal(await desktop.getByRole('button', { name: /^(Học tập|Thành phố)$/ }).count(), 0);
-      assert.equal(await desktop.getByRole('button', { name: /chuyển động trên đảo/i }).count(), 0);
+      assert.equal(await desktop.getByRole('button', { name: /chuyển động trên (đảo|thành phố)/i }).count(), 0);
       const flock = desktop.locator('.edu25d-flock');
       assert(await flock.evaluate(async (element) => {
         const before = element.getBoundingClientRect().x;
@@ -162,7 +170,8 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
       await answerExam(desktop, await examAnswers('math-bank-v1-zone-lesson-5-1'));
       await desktop.getByRole('button', { name: 'Nộp bài', exact: true }).click();
       await desktop.getByRole('heading', { name: /Đã nộp bài/ }).waitFor();
-      await desktop.getByRole('button', { name: 'Về bản đồ đảo' }).click();
+      await desktop.getByText('Điểm Xanh', { exact: true }).waitFor();
+      await desktop.getByRole('button', { name: 'Về bản đồ thành phố' }).click();
       await desktop.getByRole('button', { name: 'Lịch sử làm bài' }).click();
       const history = desktop.getByRole('dialog', { name: 'Lịch sử làm bài' });
       await history.getByRole('button', { name: 'Một phần mấy' }).click();
@@ -171,7 +180,18 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
       await desktop.locator('[data-lesson-site="zone-lesson-6"]').click();
       await desktop.getByRole('heading', { name: 'Tìm thành phần trong phép nhân, phép chia' }).waitFor();
       await desktop.getByRole('combobox').selectOption('math-bank-v1-zone-lesson-6-3');
-      await desktop.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
+      const startNext = desktop.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' });
+      await desktop.getByText(/Hết năng lượng/).waitFor();
+      assert.equal(await startNext.isEnabled(), false);
+      await desktop.getByText(/Hồi 2 năng lượng sau/).waitFor();
+      const { capacity, recoveryAmount, recoveryMinutes } = defaultEnergySettings;
+      const fullRecoveryMs = Math.ceil(capacity / recoveryAmount) * recoveryMinutes * 60_000;
+      await city.update({ energyUpdatedAt: Date.now() - fullRecoveryMs });
+      await desktop.reload();
+      await desktop.getByRole('group', { name: 'Năng lượng 20/20' }).waitFor();
+      await desktop.locator('[data-lesson-site="zone-lesson-6"]').click();
+      await desktop.getByRole('combobox').selectOption('math-bank-v1-zone-lesson-6-3');
+      await startNext.click();
       const tableAnswers = await examAnswers('math-bank-v1-zone-lesson-6-3');
       await answerExam(desktop, tableAnswers, 0, 5);
       const table = desktop.getByRole('table', { name: 'Bảng dữ liệu câu hỏi' });
@@ -182,7 +202,7 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
       await screenshot(desktop, 'cau-hoi-bang-so.png');
       await answerExam(desktop, tableAnswers, 5);
       await desktop.getByRole('button', { name: 'Nộp bài', exact: true }).click();
-      await desktop.getByRole('button', { name: 'Về bản đồ đảo' }).click();
+      await desktop.getByRole('button', { name: 'Về bản đồ thành phố' }).click();
       for (const [id, title] of [['zone-lesson-1', /Bảng nhân, chia 6/], ['zone-lesson-2', /Bảng nhân, chia 7/],
         ['zone-lesson-3', /Bảng nhân, chia 8/], ['zone-lesson-4', /Bảng nhân, chia 9/], ['zone-lesson-7', /Ôn tập tổng hợp/]] as const) {
         await desktop.locator(`[data-lesson-site="${id}"]`).click();
@@ -295,7 +315,7 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
         layoutVersion: BOARD_LAYOUT_VERSION,
         tiles: defaultBoardTiles.map((tile) => ({ ...tile, kind: 'challenge' })),
         challenges: [{
-          id: 'graphics-challenge', prompt: 'Em sẽ phân loại rác thế nào?', situation: 'Trên đảo có rác.',
+          id: 'graphics-challenge', prompt: 'Em sẽ phân loại rác thế nào?', situation: 'Trong thành phố có rác.',
           options: ['Tách rác tái chế', 'Trộn tất cả', 'Vứt xuống hồ', 'Đốt rác'],
           correctIndex: 0, active: true, reward: { ...noBoardEffect, diamonds: 1 },
         }], events: [],
@@ -326,7 +346,7 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
       assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
       assert.equal(await mobile.getByRole('navigation', { name: 'Đi nhanh tới bài học' }).count(), 0);
       assert.equal(await mobile.locator('.edu25d-cloud').first().evaluate((element) => getComputedStyle(element).animationName), 'none');
-      assert.equal(await mobile.getByRole('button', { name: 'Tạm dừng chuyển động trên đảo' }).count(), 0);
+      assert.equal(await mobile.getByRole('button', { name: /Tạm dừng chuyển động trên (đảo|thành phố)/i }).count(), 0);
       const storeButton = mobile.getByRole('button', { name: 'Cửa hàng', exact: true });
       const storePosition = await storeButton.boundingBox();
       assert(storePosition && storePosition.x >= 0 && storePosition.x + storePosition.width <= 390);
@@ -369,6 +389,19 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
       await staff.getByLabel(/Tên tài khoản/).fill(teacherName);
       await staff.getByLabel('Mật khẩu', { exact: true }).fill(password);
       await staff.getByRole('button', { name: 'Đăng nhập trang Giáo viên' }).click();
+      await staff.getByRole('button', { name: 'Cấu hình trò chơi' }).click();
+      const energyPanel = staff.getByRole('region', { name: 'Năng lượng' });
+      assert.equal(await energyPanel.getByLabel('Năng lượng mặc định và tối đa').inputValue(), '20');
+      assert.equal(await energyPanel.getByLabel('Năng lượng tốn mỗi câu').inputValue(), '5');
+      assert.equal(await energyPanel.getByLabel('Năng lượng hồi mỗi lần').inputValue(), '2');
+      assert.equal(await energyPanel.getByLabel('Thời gian hồi (phút)').inputValue(), '10');
+      await energyPanel.getByLabel('Năng lượng mặc định và tối đa').fill('30');
+      await energyPanel.getByLabel('Năng lượng tốn mỗi câu').fill('4');
+      await energyPanel.getByLabel('Năng lượng hồi mỗi lần').fill('3');
+      await energyPanel.getByLabel('Thời gian hồi (phút)').fill('8');
+      await energyPanel.getByRole('button', { name: 'Lưu năng lượng' }).click();
+      await energyPanel.getByText('Đã lưu cấu hình năng lượng.').waitFor();
+      assert.deepEqual((await energyDoc.get()).data(), { capacity: 30, costPerQuestion: 4, recoveryAmount: 3, recoveryMinutes: 8 });
       await staff.getByRole('button', { name: /Ngân hàng câu hỏi \(160\)/ }).click();
       await staff.getByLabel('Chương trình câu hỏi').selectOption('review');
       await staff.getByRole('img', { name: 'Hình minh họa câu 5' }).waitFor();
@@ -383,6 +416,8 @@ test('2.5D uses the saved lesson, quiz, city and board state', { timeout: 130_00
     await vite.close();
     if (previousBoard.exists) await board.set(previousBoard.data()!);
     else await board.delete();
+    if (previousEnergy.exists) await energyDoc.set(previousEnergy.data()!);
+    else await energyDoc.delete();
     await db.terminate();
   }
 });

@@ -143,12 +143,12 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
 
   return <main className="edu25d-content">
     <div className="edu25d-heading">
-      <h1>{visit ? `Đảo của ${student.name}` : 'Đảo của em'}</h1>
+      <h1>{visit ? `Thành phố của ${student.name}` : 'Thành phố của em'}</h1>
       <p>{visit ? `${student.greenIndex}% Xanh · ${student.competitionScore} Đồ Sộ`
         : 'Chạm vào bài học, ô xây dựng, công trình hoặc ô trồng cây.'}</p>
     </div>
     {visit ? <div className="edu25d-map-toolbar">
-      <button type="button" onClick={visit.onExitVisit}><ArrowLeft size={17} /> Về đảo của em</button>
+      <button type="button" onClick={visit.onExitVisit}><ArrowLeft size={17} /> Về thành phố của em</button>
       <button type="button" disabled={heartPending || visit.hasLiked || visit.heartsUsed >= visit.maxHearts} onClick={sendHeart}>
         <Heart size={17} /> {visit.hasLiked ? 'Đã thả tim' : 'Thả tim'} · {visit.heartsUsed}/{visit.maxHearts}
       </button>

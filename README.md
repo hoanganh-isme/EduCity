@@ -1,9 +1,9 @@
-# EduCity — Web Game Giáo Dục Xây Dựng Thành Phố Đảo Xanh
+# MATHZONE — Trò chơi toán học xây dựng thành phố xanh
 
-Hướng dẫn kiểm thử và triển khai thử luồng quiz có đồng hồ của EduCity 2.0 nằm trong [Phase 1](docs/educity-v2-phase-1.md).
+Hướng dẫn kiểm thử và triển khai thử luồng làm bài có đồng hồ nằm trong [Phase 1](docs/educity-v2-phase-1.md).
 Các thiết lập xây dựng, môi trường, Board Game và gợi ý nằm trong [Phase 2–5](docs/educity-v2-phases-2-5.md).
 
-Dự án MVP web game giáo dục **EduCity** được thiết kế theo mô hình **monorepo gọn nhẹ**, tối ưu hiệu suất render, dễ hoàn thành trong 4 ngày và triển khai miễn phí trên **Firebase + Vercel** (hoặc **Firebase Hosting**).
+Dự án MVP web game giáo dục **MATHZONE** được thiết kế theo mô hình **monorepo gọn nhẹ**, tối ưu hiệu suất render, dễ hoàn thành trong 4 ngày và triển khai miễn phí trên **Firebase + Vercel** (hoặc **Firebase Hosting**).
 
 ---
 
@@ -21,7 +21,7 @@ educity/
 │   ├── tsconfig.json
 │   ├── vite.config.ts
 │   └── src/
-│       ├── components/       # UI bản đồ đảo, HUD, modal quiz, mini game xúc xắc, BXH
+│       ├── components/       # UI bản đồ thành phố, HUD, modal quiz, mini game xúc xắc, BXH
 │       ├── constants/        # Cấu hình công trình, khu vực học, luật game
 │       ├── lib/              # Khởi tạo kết nối Firebase (có fallback Demo Local)
 │       ├── services/         # Repository/Service cho students, questions, leaderboard
@@ -43,7 +43,7 @@ educity/
 ```
 
 ### Vai trò từng thư mục
-- **`frontend/`**: Toàn bộ giao diện người chơi và giáo viên/admin (bản đồ đảo thành phố, khu vực bài học, khu Tổng hợp, khu Thi đấu nâng cao, ô xây dựng công trình, modal làm 10 câu hỏi, mini board game xúc xắc, thanh Năng lượng, thanh Môi trường xanh, Bảng xếp hạng). Kết nối trực tiếp **Firebase Firestore** theo mô hình serverless để deploy miễn phí và phản hồi nhanh.
+- **`frontend/`**: Toàn bộ giao diện người chơi và giáo viên/admin (bản đồ thành phố, khu vực bài học, khu Tổng hợp, khu Thi đấu nâng cao, ô xây dựng công trình, modal làm 10 câu hỏi, mini board game xúc xắc, thanh Năng lượng, thanh Môi trường xanh, Bảng xếp hạng). Kết nối trực tiếp **Firebase Firestore** theo mô hình serverless để deploy miễn phí và phản hồi nhanh.
 - **`backend/`**: Không chạy server Node.js thường trực cho MVP nhằm tiết kiệm chi phí (0đ). Thư mục này giữ vai trò:
   1. Lưu trữ `firestore.rules` và script seed câu hỏi mẫu (`seedFirestore.ts`).
   2. Chuẩn bị sẵn nơi đặt API Node.js/Express hoặc kết nối **MSSQL** nếu trường học/dự án cần chuyển sang hệ quản trị CSDL quan hệ ở giai đoạn sau.
@@ -88,7 +88,7 @@ npm run dev
 
 ## 4. Lộ trình hoàn thành MVP trong 4 ngày
 
-- **Ngày 1**: Khung dự án, schema Firestore, HUD (Xu, Năng lượng, Môi trường xanh), bản đồ đảo với các khu vực & ô xây dựng.
+- **Ngày 1**: Khung dự án, schema Firestore, HUD (Xu, Năng lượng, Môi trường xanh), bản đồ thành phố với các khu vực & ô xây dựng.
 - **Ngày 2**: Luồng làm 10 câu hỏi theo khu vực (fetch on-demand), tính điểm/xu/năng lượng/chỉ số xanh, form giáo viên thêm câu hỏi.
-- **Ngày 3**: Mini board game xúc xắc (nhận lượt khi đạt > 50% / đúng hết), nâng cấp/xây công trình trên đảo, Bảng xếp hạng realtime/on-demand.
+- **Ngày 3**: Mini board game xúc xắc (nhận lượt khi đạt > 50% / đúng hết), nâng cấp/xây công trình trong thành phố, Bảng xếp hạng realtime/on-demand.
 - **Ngày 4**: Kết nối Firebase thật, cấu hình `firestore.rules`, tối ưu Lighthouse/bundle, deploy lên Vercel hoặc Firebase Hosting.

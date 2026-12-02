@@ -90,9 +90,9 @@ export function IslandMap({
     if (visitMode) {
       const built = visitMode.target.buildings.find((item) => item.plotId === plotId);
       if (built) {
-        showToast(`${built.name} (Lv.${built.level}) trên đảo của ${visitMode.target.name}`);
+        showToast(`${built.name} (Lv.${built.level}) tại thành phố của ${visitMode.target.name}`);
       } else {
-        showToast(`Ô đất trống trên đảo của ${visitMode.target.name}`);
+        showToast(`Ô đất trống tại thành phố của ${visitMode.target.name}`);
       }
       return;
     }
@@ -157,7 +157,7 @@ export function IslandMap({
               <LockKeyhole size={19} className="shrink-0" aria-hidden="true" />
               <div>
                 <p className="font-extrabold">{BUILD_GREEN_REQUIREMENT}</p>
-                <p className="mt-1">Đảo của em đang có {greenIndex}% Xanh. Em có thể làm bài, dọn rác hoặc trồng cây để phục hồi.</p>
+                <p className="mt-1">Thành phố của em đang có {greenIndex}% Xanh. Em có thể làm bài, dọn rác hoặc trồng cây để phục hồi.</p>
               </div>
             </div>}
 
@@ -226,7 +226,7 @@ export function IslandMap({
 
             {!showBuildLock && <div className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-              Làm bài tại các khu vực trên đảo để kiếm thêm nhiều Xu!
+              Làm bài ở các khu vực trong thành phố để kiếm thêm xu!
             </div>}
           </div>
         </div>

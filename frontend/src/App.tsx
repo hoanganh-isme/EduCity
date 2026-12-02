@@ -11,12 +11,14 @@ import { auth } from './lib/firebase';
 import { heartPatch, nextHeartResetAt } from './services/cityActions';
 import { answerBoard, rollBoard } from './services/boardPlay';
 import { defaultBoardTiles, type BoardRoll, type BoardSettings, type ChallengeSetting } from './types/board';
-import { boardApi, communityApi, environmentApi, runCityAction, timedQuizApi } from './services/gameplayApi';
+import { boardApi, communityApi, energyApi, environmentApi, runCityAction, timedQuizApi } from './services/gameplayApi';
 import { MATH_CURRICULUM } from './types/mathBank';
 import { accelerateConstruction, orderConstruction, settleConstruction } from './services/construction';
 import { defaultConstruction, type Currency } from './types/cityWorld';
 import { defaultEnvironment, defaultShop } from './types/environment';
+import { defaultEnergySettings } from './types/energy';
 import { buyShopItem, useShopItem } from './services/environment';
+import { nextEnergyRecoveryAt } from './services/energy';
 import { quizStudentPatch } from './services/quizOutcome';
 import { buildDefaultStudent, getOrCreateStudentByUid, updateStudentIdentity } from './services/studentService';
 import type { LeaderboardEntry, QuizOutcome, StudentProfile, VisitCity } from './types/game';
@@ -41,11 +43,11 @@ function AppLoading({ message }: { message: string }) {
     <p className="text-sm font-bold">{message}</p>
   </div>;
 }
-function animationReward(before: StudentProfile, after: StudentProfile): AnimationReward {
+function animationReward(before: StudentProfile, after: StudentProfile, energyCapacity: number): AnimationReward {
   return {
     coinsGained: after.coins - before.coins,
     diamondsGained: (after.diamonds ?? GAME_RULES.INITIAL_DIAMONDS) - (before.diamonds ?? GAME_RULES.INITIAL_DIAMONDS),
-    energyGained: (after.energy ?? 0) - (before.energy ?? 0),
+    energyGained: (after.energy ?? energyCapacity) - (before.energy ?? energyCapacity),
     greenGained: after.greenIndex - before.greenIndex,
   };
 }
@@ -61,6 +63,7 @@ export default function App() {
   const [reloadStudent, setReloadStudent] = useState(0);
   const [construction, setConstruction] = useState(defaultConstruction);
   const [environment, setEnvironment] = useState(defaultEnvironment);
+  const [energySettings, setEnergySettings] = useState(defaultEnergySettings);
   const [shop, setShop] = useState(defaultShop);
   const [boardTiles, setBoardTiles] = useState(defaultBoardTiles);
   const [previewBoard, setPreviewBoard] = useState<BoardSettings | null>(null);
@@ -123,6 +126,7 @@ export default function App() {
     if (auth?.currentUser?.uid !== result.student.id) return;
     setConstruction(result.construction);
     setEnvironment(result.environment);
+    setEnergySettings(result.energySettings);
     setShop(result.shop);
     setBoardTiles(result.boardTiles);
     setCityClockOffset(result.serverNow - Date.now());
@@ -138,7 +142,8 @@ export default function App() {
   const nextPollutionAt = !isTeacherPreview && activeStudent?.lastEnvironmentUpdateAt !== undefined
     ? activeStudent.lastEnvironmentUpdateAt + environment.cycleMinutes * 60_000 : Infinity;
   const heartResetAt = isTeacherPreview ? Infinity : nextHeartResetAt(activeStudent?.heartDay);
-  const nextCityUpdateAt = Math.min(nextJobAt, nextPollutionAt, heartResetAt);
+  const nextEnergyAt = isTeacherPreview ? null : nextEnergyRecoveryAt(activeStudent, energySettings);
+  const nextCityUpdateAt = Math.min(nextJobAt, nextPollutionAt, heartResetAt, nextEnergyAt ?? Infinity);
   useEffect(() => {
     if (!Number.isFinite(nextCityUpdateAt)) return;
     let active = true;
@@ -208,7 +213,7 @@ export default function App() {
       if (!active) return;
       if (city.status === 'rejected' || resumed.status === 'rejected') {
         const error = city.status === 'rejected' ? city.reason : resumed.status === 'rejected' ? resumed.reason : null;
-        setGameplayError(error instanceof Error ? error.message : 'Không thể kết nối tới máy chủ EduCity.');
+        setGameplayError(error instanceof Error ? error.message : 'Không thể kết nối tới máy chủ MATHZONE.');
       }
       if (resumed.status === 'fulfilled' && resumed.value) {
         const quiz = resumed.value;
@@ -257,6 +262,7 @@ export default function App() {
     setPreviewStudent(demo);
     setPreviewChallenge(null);
     void boardApi.settings().then(setPreviewBoard).catch(console.error);
+    void energyApi.settings().then(setEnergySettings).catch(console.error);
     setIsTeacherPreview(true);
     setVisitingTarget(null);
     refreshLeaderboard();
@@ -325,33 +331,33 @@ export default function App() {
     if (isTeacherPreview) {
       if (!previewBoard) throw new Error('Chưa tải được cấu hình Board Game.');
       const { result, student: next, challenge } = rollBoard(activeStudent, previewBoard, environment, requestId,
-        (size) => Math.floor(Math.random() * size), Date.now());
+        (size) => Math.floor(Math.random() * size), Date.now(), energySettings);
       setPreviewStudent(next);
       setPreviewChallenge(challenge);
-      return { ...result, ...animationReward(activeStudent, next) };
+      return { ...result, ...animationReward(activeStudent, next, energySettings.capacity) };
     }
     const result = await runCityAction({ kind: 'roll', expectedBoardVersion: expectedVersion ?? activeStudent.boardVersion ?? 0 }, requestId);
     if (!result.roll) throw new Error('Không tìm thấy kết quả tung xúc xắc.');
     applyCitySnapshot(result);
     void refreshLeaderboard();
-    return { ...result.roll, ...animationReward(activeStudent, result.student) };
-  }, [activeStudent, isTeacherPreview, previewBoard, environment, applyCitySnapshot, refreshLeaderboard]);
+    return { ...result.roll, ...animationReward(activeStudent, result.student, result.energySettings.capacity) };
+  }, [activeStudent, isTeacherPreview, previewBoard, environment, energySettings, applyCitySnapshot, refreshLeaderboard]);
 
   const handleBoardAnswer = useCallback(async (challengeId: string, choice: number | null, requestId: string) => {
     if (!activeStudent) throw new Error('Không tìm thấy thành phố.');
     if (isTeacherPreview) {
       if (!previewChallenge || previewChallenge.id !== challengeId) throw new Error('Thử thách đã kết thúc.');
-      const result = answerBoard(activeStudent, previewChallenge, choice, environment, Date.now());
+      const result = answerBoard(activeStudent, previewChallenge, choice, environment, Date.now(), energySettings);
       setPreviewStudent(result.student);
       setPreviewChallenge(null);
-      return { correct: result.correct, answer: result.answer, ...animationReward(activeStudent, result.student) };
+      return { correct: result.correct, answer: result.answer, ...animationReward(activeStudent, result.student, energySettings.capacity) };
     }
     const result = await runCityAction({ kind: 'board-answer', challengeId, choice }, requestId);
     if (!result.boardAnswer) throw new Error('Không tìm thấy kết quả thử thách.');
     applyCitySnapshot(result);
     void refreshLeaderboard();
-    return { ...result.boardAnswer, ...animationReward(activeStudent, result.student) };
-  }, [activeStudent, isTeacherPreview, previewChallenge, environment, applyCitySnapshot, refreshLeaderboard]);
+    return { ...result.boardAnswer, ...animationReward(activeStudent, result.student, result.energySettings.capacity) };
+  }, [activeStudent, isTeacherPreview, previewChallenge, environment, energySettings, applyCitySnapshot, refreshLeaderboard]);
 
   const handleShopAction = useCallback(async (action: ShopAction, requestId: string) => {
     if (!activeStudent) throw new Error('Không tìm thấy thành phố.');
@@ -377,7 +383,7 @@ export default function App() {
       setShowLeaderboardModal(false);
       setVisitingTarget(target);
     } catch (error) {
-      if (auth?.currentUser?.uid === uid) setLeaderboardError(error instanceof Error ? error.message : 'Không thể thăm đảo.');
+      if (auth?.currentUser?.uid === uid) setLeaderboardError(error instanceof Error ? error.message : 'Không thể thăm thành phố.');
     }
   }, []);
 
@@ -394,7 +400,7 @@ export default function App() {
 
   // 1. Đang kiểm tra phiên đăng nhập Firebase Auth
   if (authLoading) {
-    return <AppLoading message="Đang khôi phục phiên đăng nhập EduCity…" />;
+    return <AppLoading message="Đang khôi phục phiên đăng nhập MATHZONE…" />;
   }
 
   // 2. Chưa đăng nhập -> Hiển thị màn hình Đăng nhập / Đăng ký / Đăng nhập Giáo viên
@@ -443,6 +449,7 @@ export default function App() {
     if (!activeZone) {
       setResumedQuiz(null);
       setActiveZone(zone);
+      void refreshCity().catch(console.error);
     }
     setQuizVisible(true);
   };
@@ -462,7 +469,7 @@ export default function App() {
   const boardProps = {
     coins: activeStudent.coins,
     diamonds: activeStudent.diamonds ?? GAME_RULES.INITIAL_DIAMONDS,
-    energy: activeStudent.energy ?? 0,
+    energy: activeStudent.energy ?? energySettings.capacity,
     diceTurns: activeStudent.diceTurns,
     onClose: () => setShowDiceModal(false),
     initialPosition: activeStudent.boardPosition ?? 0,
@@ -476,7 +483,7 @@ export default function App() {
   return (
     <div className={`edu25d-page ${pageHidden ? 'is-hidden' : ''}`}>
       <Suspense fallback={sceneLoading}>
-        <PreviewHud student={activeStudent} soundOn={soundOn} onSound={handleToggleSound}
+        <PreviewHud student={activeStudent} energySettings={energySettings} soundOn={soundOn} onSound={handleToggleSound}
           onBoard={openBoard} onShop={openShop} onLogout={handleLogout} onUpdateIdentity={handleUpdateIdentity}
           onHistory={isTeacherPreview ? undefined : () => setShowQuizHistory(true)}
           onReturnToTeacher={isTeacherPreview ? handleReturnToTeacher : undefined} />
@@ -515,6 +522,11 @@ export default function App() {
           initialQuiz={resumedQuiz}
           previewGreenIndex={isTeacherPreview ? activeStudent.greenIndex : undefined}
           previewCoins={activeStudent.coins}
+          energy={activeStudent.energy ?? energySettings.capacity}
+          energySettings={energySettings}
+          nextEnergyAt={nextEnergyAt}
+          cityClockOffset={cityClockOffset}
+          onStarted={() => { void refreshCity().catch(console.error); }}
           onHintPurchased={(cost) => {
             if (isTeacherPreview) setPreviewStudent((prev) => prev ? { ...prev, coins: prev.coins - cost } : prev);
             else void refreshCity().catch(console.error);

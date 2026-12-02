@@ -5,6 +5,7 @@ import type { SessionQuestion } from '../../server/quizRules';
 import type { BoardRoll, BoardSettings, BoardTile } from '../types/board';
 import type { BuildTier, ConstructionSettings, Currency } from '../types/cityWorld';
 import type { CityHistoryEntry, EnvironmentSettings, ShopItem } from '../types/environment';
+import type { EnergySettings } from '../types/energy';
 import type { QuestionPerformance, ReportCursor, ReportFilter } from './questionReport';
 import type { CatalogLesson, StudentQuizHistory, StudentQuizHistoryDetail } from '../types/lessonCatalog';
 
@@ -85,8 +86,14 @@ type CityInput =
 
 export function runCityAction(input: CityInput, requestId: string = crypto.randomUUID()) {
   return request<{ student: StudentProfile; roll: BoardRoll | null; construction: ConstructionSettings; environment: EnvironmentSettings;
-    shop: ShopItem[]; boardTiles: BoardTile[]; serverNow: number; queued: boolean; boardAnswer: { correct: boolean; answer: string } | null }>({ action: 'city', requestId, ...input });
+    shop: ShopItem[]; energySettings: EnergySettings; boardTiles: BoardTile[]; serverNow: number; queued: boolean;
+    boardAnswer: { correct: boolean; answer: string } | null }>({ action: 'city', requestId, ...input });
 }
+
+export const energyApi = {
+  settings: () => request<EnergySettings>({ action: 'energy-settings' }),
+  save: (settings: EnergySettings) => request<EnergySettings>({ action: 'save-energy-settings', ...settings }),
+};
 
 export const constructionApi = {
   settings: () => request<ConstructionSettings>({ action: 'construction-settings' }),

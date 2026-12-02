@@ -71,7 +71,7 @@ export function QuestionReportPanel({ students, lessons }: { students: StudentPr
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
       <div>
         <h2 className="font-extrabold">Câu hỏi có tỷ lệ sai lần đầu cao</h2>
-        <p className="mt-1 text-xs text-slate-600">Tỷ lệ tính trên số câu đã trả lời lần đầu. Lượt làm thử và bài dùng ngân hàng luyện tập của EduCity được tách khỏi báo cáo chính thức.</p>
+        <p className="mt-1 text-xs text-slate-600">Tỷ lệ tính trên số câu đã trả lời lần đầu. Lượt làm thử và bài dùng ngân hàng luyện tập của MATHZONE được tách khỏi báo cáo chính thức.</p>
       </div>
       <form onSubmit={load} className="grid gap-2 text-sm sm:grid-cols-2 xl:grid-cols-3">
         <label>Từ ngày<input required type="date" className={field} value={from} onChange={(e) => setFrom(e.target.value)} /></label>

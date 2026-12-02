@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, ClipboardList, Dices, Leaf, LogOut, Pencil, ShoppingBag, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, ClipboardList, Dices, Leaf, LogOut, Pencil, ShoppingBag, Volume2, VolumeX, Zap } from 'lucide-react';
+import type { EnergySettings } from '../types/energy';
 import type { StudentProfile } from '../types/game';
 import { Sprite } from './sprites';
 import './scene.css';
 
 interface Props {
   student: StudentProfile;
+  energySettings: EnergySettings;
   soundOn: boolean;
   onSound: () => void;
   onBoard: () => void;
@@ -16,10 +18,13 @@ interface Props {
   onReturnToTeacher?: () => void;
 }
 
-export function PreviewHud({ student, soundOn, onSound, onBoard, onShop, onHistory, onLogout, onUpdateIdentity, onReturnToTeacher }: Props) {
+export function PreviewHud({ student, energySettings, soundOn, onSound, onBoard, onShop, onHistory, onLogout, onUpdateIdentity, onReturnToTeacher }: Props) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const { capacity, recoveryAmount, recoveryMinutes } = energySettings;
+  const energy = student.energy ?? capacity;
+  const energyLabel = `Năng lượng ${energy}/${capacity}`;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,14 +46,18 @@ export function PreviewHud({ student, soundOn, onSound, onBoard, onShop, onHisto
     <div className="edu25d-hud-inner">
       <div className="edu25d-brand">
         <span className="edu25d-brand-icon"><Sprite asset="seedling" /></span>
-        <div><strong>EduCity</strong><span className="edu25d-preview-badge">{student.name} · {student.className}</span></div>
+        <div><strong>MATHZONE</strong><span className="edu25d-preview-badge">{student.name} · {student.className}</span></div>
       </div>
       <div className="edu25d-wallet" aria-label="Tài nguyên">
         <span className="edu25d-resource edu25d-resource--coin"><Sprite asset="coin" /><b>{student.coins}</b><span>xu</span></span>
         <span className="edu25d-resource edu25d-resource--gem"><Sprite asset="gem" /><b>{student.diamonds ?? 5}</b></span>
+        <span role="group" aria-label={energyLabel} title={`${energyLabel}. Hồi ${recoveryAmount} điểm mỗi ${recoveryMinutes} phút.`}
+          className={`edu25d-resource edu25d-resource--energy${energy === 0 ? ' is-empty' : ''}`}>
+          <Zap aria-hidden="true" /><b>{energy}/{capacity}</b>
+        </span>
         <span className="edu25d-resource edu25d-resource--leaf"><Leaf /><b>{student.greenIndex}%</b><span>Xanh</span></span>
       </div>
-      <nav aria-label="Điều khiển EduCity" className="edu25d-hud-actions">
+      <nav aria-label="Điều khiển MATHZONE" className="edu25d-hud-actions">
         <button type="button" className="edu25d-action edu25d-action--quiet" aria-label="Cửa hàng" onClick={onShop}><ShoppingBag size={18} /><span>Cửa hàng</span></button>
         <button type="button" className="edu25d-action edu25d-action--gold" onClick={onBoard}><Dices size={20} /><span>Board Game</span><b>{student.diceTurns}</b></button>
         {onHistory && <button type="button" className="edu25d-icon-button" aria-label="Lịch sử làm bài" title="Lịch sử làm bài" onClick={onHistory}><ClipboardList size={19} /></button>}

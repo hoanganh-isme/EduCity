@@ -1,17 +1,19 @@
 import { GAME_RULES, ISLAND_ZONES } from '../constants/gameConfig.js';
 import { addInventory } from './environment.js';
+import { energyPatch, settleEnergy } from './energy.js';
+import type { EnergySettings } from '../types/energy.js';
 import { CHANCE_LOSS_COINS, CHANCE_WIN_COINS, noBoardEffect, type BoardChallenge, type BoardEffect, type BoardRoll, type BoardSettings, type ChallengeSetting } from '../types/board.js';
 import { greenStatusPatch, visibleLitter, type EnvironmentSettings } from '../types/environment.js';
 import type { StudentProfile } from '../types/game.js';
 
-function boardReward(city: StudentProfile, reward: BoardEffect, environment: EnvironmentSettings, now: number) {
+function boardReward(city: StudentProfile, reward: BoardEffect, environment: EnvironmentSettings, now: number, energySettings: EnergySettings) {
   const zone = ISLAND_ZONES[(city.boardPosition ?? 0) % ISLAND_ZONES.length];
   const litter = visibleLitter(city);
   const greenDelta = reward.greenMin ? Math.max(reward.greenDelta, reward.greenMin - city.greenIndex) : reward.greenDelta;
   const updated = {
     ...city, coins: Math.max(0, city.coins + reward.coins),
     diamonds: (city.diamonds ?? GAME_RULES.INITIAL_DIAMONDS) + reward.diamonds,
-    ...(reward.energy ? { energy: (city.energy ?? 0) + reward.energy } : {}),
+    ...(reward.energy ? energyPatch(city, reward.energy, now, energySettings) : {}),
     ...greenStatusPatch(city, greenDelta, now),
     ...(greenDelta < 0 ? { litter: { ...litter, [zone.id]:
       Math.min(environment.maxLitterPerZone, (litter[zone.id] ?? 0) + 1) } } : {}),
@@ -19,8 +21,9 @@ function boardReward(city: StudentProfile, reward: BoardEffect, environment: Env
   return reward.itemId ? addInventory(updated, reward.itemId, reward.itemCount ?? 1) : updated;
 }
 
-export function rollBoard(city: StudentProfile, settings: BoardSettings, environment: EnvironmentSettings, id: string,
-  randomIndex: (size: number) => number, now: number) {
+export function rollBoard(profile: StudentProfile, settings: BoardSettings, environment: EnvironmentSettings, id: string,
+  randomIndex: (size: number) => number, now: number, energySettings: EnergySettings) {
+  const city = settleEnergy(profile, now, energySettings);
   if (city.diceTurns <= 0) throw new Error('Bạn đã hết lượt tung xúc xắc.');
   if (city.boardChallenge) throw new Error('Hãy hoàn thành thử thách đang mở trước.');
   const roll = randomIndex(6) + 1;
@@ -53,28 +56,30 @@ export function rollBoard(city: StudentProfile, settings: BoardSettings, environ
   }
   const landed = { ...city, diceTurns: city.diceTurns - 1, boardPosition: end,
     boardVersion: (city.boardVersion ?? 0) + 1, boardChallenge: challengeView };
-  const updated = boardReward(landed, reward, environment, now);
+  const updated = boardReward(landed, reward, environment, now, energySettings);
   const greenChange = updated.greenIndex - city.greenIndex;
+  const energyGained = (updated.energy ?? energySettings.capacity) - (city.energy ?? energySettings.capacity);
   const description = [reward.coins ? `+${reward.coins} xu` : '', reward.diamonds ? `+${reward.diamonds} kim cương` : '',
-    reward.energy ? `+${reward.energy} năng lượng` : '',
+    reward.energy ? energyGained > 0 ? `+${energyGained} năng lượng` : 'Năng lượng đã đầy.' : '',
     reward.greenMin ? `${updated.greenIndex}% Xanh` : greenChange ? `${greenChange > 0 ? '+' : ''}${greenChange} điểm Xanh` : '',
     reward.itemId ? `${reward.itemCount ?? 1} vật phẩm đã vào túi đồ` : ''].filter(Boolean).join(' · ');
   const result: BoardRoll = {
     roll, start, end, message: description ? `${message} ${description}` : message,
-    celebrate: Boolean(reward.itemId || reward.coins || reward.diamonds || reward.energy || greenChange > 0),
+    celebrate: Boolean(reward.itemId || reward.coins || reward.diamonds || energyGained > 0 || greenChange > 0),
   };
   return { student: updated, result, challenge };
 }
 
-export function answerBoard(city: StudentProfile, challenge: ChallengeSetting, choice: unknown, environment: EnvironmentSettings, now: number) {
+export function answerBoard(profile: StudentProfile, challenge: ChallengeSetting, choice: unknown, environment: EnvironmentSettings,
+  now: number, energySettings: EnergySettings) {
   if (choice !== null && (typeof choice !== 'number' || !Number.isInteger(choice) || choice < 0 || choice >= challenge.options.length)) {
     throw new Error('Lựa chọn không hợp lệ.');
   }
   const correct = choice === challenge.correctIndex;
-  const closed = { ...city, boardChallenge: null };
+  const closed = { ...settleEnergy(profile, now, energySettings), boardChallenge: null };
   const reward = challenge.kind === 'chance' && choice !== null
     ? { ...noBoardEffect, coins: correct ? CHANCE_WIN_COINS : -CHANCE_LOSS_COINS }
     : correct ? challenge.reward : null;
-  return { student: reward ? boardReward(closed, reward, environment, now) : closed, correct,
+  return { student: reward ? boardReward(closed, reward, environment, now, energySettings) : closed, correct,
     answer: challenge.options[challenge.correctIndex] };
 }

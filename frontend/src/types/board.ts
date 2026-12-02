@@ -103,7 +103,7 @@ const tiles: (Pick<BoardTile, 'title' | 'kind' | 'description' | 'challengeId'> 
     description: 'Nhận tài trợ từ dự án “Vì một đô thị không rác thải”.' },
   { kind: 'energy', title: 'Trạm điện gió đô thị', energy: 5,
     description: 'Nguồn điện từ tuabin gió tiếp thêm sức mạnh cho hành trình dọn dẹp.' },
-  { kind: 'item', title: 'Cây xanh x1', itemId: 'tree', description: 'Nhận một cây để trồng trên đảo.' },
+  { kind: 'item', title: 'Cây xanh x1', itemId: 'tree', description: 'Nhận một cây để trồng trong thành phố.' },
 ];
 
 export const defaultBoardTiles: BoardTile[] = tiles.map((tile, index) => ({

@@ -62,10 +62,10 @@ export const StudentOnboardingModal: React.FC<StudentOnboardingModalProps> = ({
             🏝️
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            Chào mừng đến với EduCity
+            Chào mừng đến với MATHZONE
           </h1>
           <p className="mt-1 text-xs text-slate-600 sm:text-sm">
-            Chọn vai trò để bắt đầu hành trình xây dựng Thành phố Đảo Xanh hoặc quản lý lớp học
+            Chọn vai trò để bắt đầu xây dựng thành phố xanh hoặc quản lý lớp học
           </p>
         </div>
 
@@ -88,7 +88,7 @@ export const StudentOnboardingModal: React.FC<StudentOnboardingModalProps> = ({
             </div>
             <div>
               <div className="text-sm font-extrabold text-slate-900">Học sinh</div>
-              <div className="text-[11px] text-slate-600">Khám phá đảo, làm bài &amp; xây nhà</div>
+              <div className="text-[11px] text-slate-600">Khám phá thành phố, làm bài &amp; xây nhà</div>
             </div>
           </button>
 
@@ -151,7 +151,7 @@ export const StudentOnboardingModal: React.FC<StudentOnboardingModalProps> = ({
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-sky-600 py-3 text-sm font-extrabold text-white shadow-md transition hover:brightness-105 cursor-pointer"
               >
                 <Sparkles className="h-4 w-4" />
-                {loading ? 'Đang khởi tạo đảo...' : 'Bắt đầu khám phá đảo'}
+                {loading ? 'Đang khởi tạo thành phố...' : 'Bắt đầu khám phá thành phố'}
               </button>
             </form>
 

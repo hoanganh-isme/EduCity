@@ -1,8 +1,9 @@
 import type { BuildingCatalogItem, LessonTopic, QuestionZone } from '../types/game.js';
 
-/** Hằng số luật chơi cốt lõi của EduCity MVP */
+/** Hằng số luật chơi cốt lõi của MATHZONE */
 export const GAME_RULES = {
   QUESTIONS_PER_SESSION: 10,
+  QUIZ_COMPLETION_GREEN_BONUS: 2,
   COINS_PER_CORRECT: 10, // Đúng 1 câu = +10 xu
   GREEN_THRESHOLD: 50, // Chỉ số môi trường < 50 bị trừ xu
   MIN_GREEN_TO_BUILD: 30,
@@ -39,7 +40,7 @@ export interface IslandZoneMeta {
   artType: ZoneArtType;
 }
 
-/** 7 khu vực bài học & thử thách trên bản đồ đảo EduCity */
+/** 7 khu vực bài học & thử thách trên bản đồ thành phố MATHZONE */
 export const ISLAND_ZONES: IslandZoneMeta[] = [
   {
     id: 'zone-lesson-1',
@@ -119,12 +120,12 @@ export interface IslandPlotMeta {
   label: string;
 }
 
-/** 8 ô đất quy hoạch trên bản đồ đảo 2.5D */
+/** 8 ô đất quy hoạch trên bản đồ thành phố 2.5D */
 export const ISLAND_PLOTS: IslandPlotMeta[] = [
   { id: 'plot-1', shortLabel: 'Xây #1', label: 'Ô Đất Trung Tâm' },
   { id: 'plot-2', shortLabel: 'Xây #2', label: 'Ô Đất Đồi Gió' },
   { id: 'plot-3', shortLabel: 'Xây #3', label: 'Ô Đất Bờ Biển' },
-  { id: 'plot-4', shortLabel: 'Xây #4', label: 'Ô Đất Nam Đảo' },
+  { id: 'plot-4', shortLabel: 'Xây #4', label: 'Ô Đất Phía Nam' },
   { id: 'plot-5', shortLabel: 'Xây #5', label: 'Ô Đất Thung Lũng' },
   { id: 'plot-6', shortLabel: 'Xây #6', label: 'Ô Đất Vịnh Ngọc' },
   { id: 'plot-7', shortLabel: 'Xây #7', label: 'Ô Đất Đông Xanh' },
@@ -138,7 +139,7 @@ export const TREE_PLOTS = [
   { id: 'tree-plot-4', name: 'Bãi cỏ đường Tây', x: 338, y: 466 },
   { id: 'tree-plot-5', name: 'Bãi cỏ cạnh quảng trường', x: 538, y: 516 },
   { id: 'tree-plot-6', name: 'Bãi cỏ đường Đông', x: 755, y: 365 },
-  { id: 'tree-plot-7', name: 'Bãi cỏ ven đảo', x: 1069, y: 530 },
+  { id: 'tree-plot-7', name: 'Bãi cỏ phía Đông', x: 1069, y: 530 },
 ] as const;
 
 /** Danh mục công trình xây dựng giúp tăng Môi trường xanh & Điểm thi đua */
@@ -150,7 +151,7 @@ export const BUILDING_CATALOG: BuildingCatalogItem[] = [
     cost: 40,
     greenBonus: 12,
     scoreBonus: 30,
-    description: 'Cung cấp điện sạch cho toàn đảo, tăng mạnh chỉ số xanh.',
+    description: 'Cung cấp điện sạch cho toàn thành phố, tăng mạnh chỉ số xanh.',
   },
   {
     type: 'eco-park',
@@ -177,7 +178,7 @@ export const BUILDING_CATALOG: BuildingCatalogItem[] = [
     cost: 45,
     greenBonus: 18,
     scoreBonus: 25,
-    description: 'Giảm rác thải đảo, bảo vệ nguồn nước và hệ sinh thái.',
+    description: 'Giảm rác thải trong thành phố, bảo vệ nguồn nước và hệ sinh thái.',
   },
 ];
 

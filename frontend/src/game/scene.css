@@ -25,7 +25,7 @@
 .edu25d-hud { position: relative; z-index: 35; background: #fcfff7; border-bottom: 1px solid #cbe0cd; }
 .edu25d-hud-inner {
   max-width: 1450px; min-height: 75px; padding: 12px clamp(14px, 3vw, 38px); margin: auto;
-  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px;
 }
 .edu25d-brand, .edu25d-wallet, .edu25d-hud-actions, .edu25d-resource, .edu25d-action {
   display: flex; align-items: center; gap: 8px;
@@ -47,6 +47,8 @@
 .edu25d-resource svg { width: 17px; height: 17px; }
 .edu25d-resource--coin, .edu25d-board-wallet > span:first-child { background: #fff1c2; color: #775014; }
 .edu25d-resource--gem, .edu25d-board-wallet > span:nth-child(2) { background: #e4f7ff; color: #175975; }
+.edu25d-resource--energy { background: #eee8ff; color: #55309a; }
+.edu25d-resource--energy.is-empty { background: #ffe7e3; color: #913a2e; }
 .edu25d-board-wallet > span:nth-child(3) { background: #dcf6e9; color: #115747; }
 .edu25d-action {
   min-height: 43px; justify-content: center; padding: 7px 13px; border-radius: 13px;
@@ -525,7 +527,7 @@ button.edu25d-litter:hover span, button.edu25d-litter:focus-visible span { backg
   .edu25d-content { max-width: clamp(960px, calc((100svh - 240px) * 1.63), 1450px); }
 }
 @media (max-width: 800px) {
-  .edu25d-hud-inner { gap: 9px; flex-wrap: wrap; }
+  .edu25d-hud-inner { gap: 9px; }
   .edu25d-hud-actions { margin-left: auto; }
 }
 @media (max-width: 570px) {

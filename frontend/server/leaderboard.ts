@@ -5,7 +5,7 @@ import { documentId, RequestError } from './quizRules.js';
 
 function publicIdentity(id: string, student: Partial<StudentProfile>) {
   return {
-    id, name: student.name ?? 'Học sinh EduCity', className: student.className ?? '',
+    id, name: student.name ?? 'Học sinh MATHZONE', className: student.className ?? '',
     competitionScore: student.competitionScore ?? 0, greenIndex: student.greenIndex ?? 0,
   };
 }

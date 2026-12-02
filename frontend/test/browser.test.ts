@@ -54,10 +54,15 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
     try {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
       await page.goto(new URL('?graphics=classic', base).href);
+      assert.equal(await page.title(), 'MATHZONE — Thành phố Toán học');
+      await page.getByRole('heading', { name: 'Đăng nhập MATHZONE' }).waitFor();
       await page.getByLabel(/Tên tài khoản/).fill(username);
       await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
       await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
       await page.locator('.edu25d-camera').waitFor();
+      await page.getByRole('heading', { name: 'Thành phố của em' }).waitFor();
+      await page.getByRole('navigation', { name: 'Điều khiển MATHZONE' }).waitFor();
+      await page.getByRole('group', { name: 'Năng lượng 20/20' }).waitFor();
       assert.equal(await page.getByRole('progressbar', { name: 'Tiến độ học tập' }).count(), 0);
       await page.getByLabel('Tài khoản', { exact: true }).click();
       assert.equal(await page.getByRole('link', { name: 'Mở giao diện cũ' }).count(), 0);
@@ -74,6 +79,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       assert.equal(await page.getByRole('button', { name: /Bỏ qua|Làm lại sau|Mua gợi ý/ }).count(), 0);
       await page.reload();
       await page.getByText('Gợi ý: Hãy đọc lại các điều kiện.').waitFor();
+      assert.equal((await db.doc(`students/${uid}`).get()).get('energy'), 10);
       assert.equal((await pointer.get()).get('deadlineAt'), before);
       await page.getByRole('button', { name: 'C. Phương án C' }).click();
       await page.getByRole('button', { name: 'Trả lời lại' }).click();
@@ -90,7 +96,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       await page.getByRole('button', { name: 'Tiếp tục đến nộp bài' }).click();
       await page.getByRole('button', { name: 'Nộp bài', exact: true }).click();
       await page.getByRole('heading', { name: /Đã nộp bài · 2\/2/ }).waitFor();
-      await page.getByRole('button', { name: 'Về bản đồ đảo' }).click();
+      await page.getByRole('button', { name: 'Về bản đồ thành phố' }).click();
       await page.getByRole('button', { name: /TÌM THÀNH PHẦN/ }).click();
       await page.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
       await page.getByRole('button', { name: 'B. Sai' }).click();
@@ -108,9 +114,11 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       await page.getByRole('button', { name: 'Tiếp tục đến nộp bài' }).click();
       await page.getByRole('button', { name: 'Nộp bài', exact: true }).click();
       await page.getByRole('heading', { name: /Đã nộp bài · 2\/2/ }).waitFor();
-      await page.getByRole('button', { name: 'Về bản đồ đảo' }).click();
+      await page.getByRole('button', { name: 'Về bản đồ thành phố' }).click();
       await db.doc('game_settings/quiz_timing').update({ defaultSeconds: 10 });
+      await db.doc(`students/${uid}`).update({ energyUpdatedAt: Date.now() - 50 * 60_000 });
       await page.getByRole('button', { name: /TÌM THÀNH PHẦN/ }).click();
+      await page.getByRole('group', { name: 'Năng lượng 10/20' }).waitFor();
       await page.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
       await page.getByRole('timer').waitFor();
       const active = (await pointer.get()).get('sessionId');
@@ -194,6 +202,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       const newUsername = `signup-${now}`;
       await signup.goto(base);
       await signup.getByRole('button', { name: 'Đăng ký', exact: true }).click();
+      await signup.getByRole('heading', { name: 'Đăng ký tài khoản MATHZONE' }).waitFor();
       await signup.getByLabel(/Tên tài khoản/).fill(newUsername);
       await signup.getByLabel('Tên người dùng').fill('Thành phố mới');
       await signup.getByLabel('Số điện thoại').fill('0900000000');

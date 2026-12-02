@@ -5,7 +5,8 @@ import { BOARD_PATH, readBoard, saveBoard } from '../server/boardSettings.js';
 import { HINT_PATH, readHintPolicy, saveHintPolicy } from '../server/hintSettings.js';
 import { questionAnalytics } from '../server/questionAnalytics.js';
 import { leaderboard, visitCity } from '../server/leaderboard.js';
-import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop, saveConstruction, saveEnvironment, saveShopItem } from '../server/citySettings.js';
+import { CONSTRUCTION_PATH, ENERGY_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnergySettings, readEnvironment, readShop,
+  saveConstruction, saveEnergySettings, saveEnvironment, saveShopItem } from '../server/citySettings.js';
 import { firebaseAdmin, FirebaseAdminConfigurationError } from '../server/firebaseAdmin.js';
 import { documentId, RequestError } from '../server/quizRules.js';
 import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, previewQuizQuestions, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz.js';
@@ -94,6 +95,11 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       return send(res, 200, input.action === 'save-board' ? await saveBoard(db, input) : readBoard((await db.doc(BOARD_PATH).get()).data()));
     }
     if (input.action === 'construction-settings') return send(res, 200, readConstruction((await db.doc(CONSTRUCTION_PATH).get()).data()));
+    if (input.action === 'energy-settings' || input.action === 'save-energy-settings') {
+      if (actor.role === 'student') throw new RequestError(403, 'Cấu hình năng lượng dành cho giáo viên và quản trị viên.');
+      return send(res, 200, input.action === 'save-energy-settings' ? await saveEnergySettings(db, input)
+        : readEnergySettings((await db.doc(ENERGY_PATH).get()).data()));
+    }
     if (input.action === 'environment-settings' || input.action === 'save-environment' ||
       input.action === 'save-shop-item' || input.action === 'save-construction') {
       if (actor.role !== 'admin') throw new RequestError(403, 'Chỉ quản trị viên được quản lý cấu hình thành phố.');
@@ -126,7 +132,7 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       case 'quiz-history-detail': {
         const record = (await db.doc(`quiz_attempts/${documentId(input.attemptId)}`).get()).data();
         if (record?.studentId !== actor.uid) throw new RequestError(404, 'Không tìm thấy lượt làm.');
-        return send(res, 200, { zoneTitle: record.zoneTitle ?? 'Bài học EduCity', answers: record.answers ?? [] } satisfies StudentQuizHistoryDetail);
+        return send(res, 200, { zoneTitle: record.zoneTitle ?? 'Bài học MATHZONE', answers: record.answers ?? [] } satisfies StudentQuizHistoryDetail);
       }
       case 'exams': return send(res, 200, await listQuizExams(db, input.lessonId));
       case 'start': return send(res, 200, await startQuiz(db, actor.uid, input));

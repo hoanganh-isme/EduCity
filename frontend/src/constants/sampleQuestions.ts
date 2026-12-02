@@ -313,7 +313,7 @@ export const SAMPLE_QUESTIONS: Question[] = [
     id: 'q-comp-2',
     zone: 'competition',
     difficulty: 'hard',
-    prompt: 'Nếu chỉ số môi trường của đảo là 44% và mỗi công viên cây xanh cộng 15%, cần xây ít nhất mấy công viên để đạt mức an toàn (>= 50%)?',
+    prompt: 'Nếu chỉ số môi trường của thành phố là 44% và mỗi công viên cây xanh cộng 15%, cần xây ít nhất mấy công viên để đạt mức an toàn (>= 50%)?',
     options: ['1 công viên', '2 công viên', '3 công viên', '4 công viên'],
     correctIndex: 0,
     explanation: '44% + 15% = 59% >= 50%, nên chỉ cần 1 công viên.',

@@ -2,7 +2,7 @@
   "name": "educity-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "EduCity Educational Island City Builder Game MVP",
+  "description": "MATHZONE educational math city-building game",
   "scripts": {
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",

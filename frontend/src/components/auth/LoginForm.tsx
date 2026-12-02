@@ -58,10 +58,10 @@ export const LoginForm: React.FC<LoginFormProps> = ({
             🏝️
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            Đăng nhập EduCity
+            Đăng nhập MATHZONE
           </h1>
           <p className="mt-1 text-xs text-slate-600 sm:text-sm">
-            Nhập tên tài khoản và mật khẩu để vào Thành phố Đảo Xanh
+            Nhập tên tài khoản và mật khẩu để vào thành phố của em
           </p>
         </div>
 

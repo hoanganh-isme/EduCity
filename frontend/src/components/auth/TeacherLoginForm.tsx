@@ -55,7 +55,7 @@ export const TeacherLoginForm: React.FC<TeacherLoginFormProps> = ({ onBackToStud
             Đăng nhập Giáo viên
           </h1>
           <p className="mt-1 text-xs text-slate-600 sm:text-sm">
-            Quản lý ngân hàng câu hỏi, thống kê lớp học &amp; kiểm tra bài làm
+            Quản lý câu hỏi, lớp học và bài làm trên MATHZONE
           </p>
         </div>
 

@@ -2,17 +2,42 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { BUILDING_CATALOG } from '../src/constants/gameConfig.js';
 import { defaultConstruction, type BuildTier, type ConstructionSettings } from '../src/types/cityWorld.js';
 import { defaultEnvironment, defaultShop, type EnvironmentSettings, type ShopItem } from '../src/types/environment.js';
+import { defaultEnergySettings, MAX_ENERGY_CAPACITY, MAX_ENERGY_RECOVERY_MINUTES, type EnergySettings } from '../src/types/energy.js';
 import { documentId, RequestError } from './quizRules.js';
 
 export const CONSTRUCTION_PATH = 'game_settings/construction';
 export const ENVIRONMENT_PATH = 'game_settings/environment';
 export const SHOP_PATH = 'game_settings/shop';
+export const ENERGY_PATH = 'game_settings/energy';
 
 export function integer(value: unknown, min: number, max: number) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
     throw new RequestError(400, `Giá trị phải là số nguyên từ ${min} đến ${max}.`);
   }
   return value;
+}
+
+export function readEnergySettings(data?: Record<string, unknown>): EnergySettings {
+  const value = (key: keyof EnergySettings, max: number) => {
+    const raw = data?.[key];
+    return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= max
+      ? raw : Math.min(defaultEnergySettings[key], max);
+  };
+  const capacity = value('capacity', MAX_ENERGY_CAPACITY);
+  return { capacity, costPerQuestion: value('costPerQuestion', capacity), recoveryAmount: value('recoveryAmount', capacity),
+    recoveryMinutes: value('recoveryMinutes', MAX_ENERGY_RECOVERY_MINUTES) };
+}
+
+export async function saveEnergySettings(db: Firestore, input: Record<string, unknown>) {
+  const capacity = integer(input.capacity, 1, MAX_ENERGY_CAPACITY);
+  const settings: EnergySettings = {
+    capacity,
+    costPerQuestion: integer(input.costPerQuestion, 1, capacity),
+    recoveryAmount: integer(input.recoveryAmount, 1, capacity),
+    recoveryMinutes: integer(input.recoveryMinutes, 1, MAX_ENERGY_RECOVERY_MINUTES),
+  };
+  await db.doc(ENERGY_PATH).set(settings);
+  return settings;
 }
 
 export function readConstruction(raw?: Partial<ConstructionSettings>): ConstructionSettings {

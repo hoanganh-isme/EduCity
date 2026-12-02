@@ -10,6 +10,8 @@ import { buyShopItem, settleEnvironment, useShopItem } from '../src/services/env
 import { defaultEnvironment, defaultShop } from '../src/types/environment';
 import { heartPatch, nextHeartResetAt, settleDailyHearts } from '../src/services/cityActions';
 import { answerBoard, rollBoard } from '../src/services/boardPlay';
+import { energyPatch, nextEnergyRecoveryAt, settleEnergy } from '../src/services/energy';
+import { defaultEnergySettings } from '../src/types/energy';
 import { readBoard } from '../server/boardSettings';
 
 const questions: SessionQuestion[] = [
@@ -68,8 +70,37 @@ const city: StudentProfile = {
 };
 const order = { id: 'job', plotId: 'plot-1', buildingType: 'eco-park', expectedLevel: 0, currency: 'coins' as const };
 
+test('energy recovers offline, keeps partial progress and stops at capacity', () => {
+  const settings = defaultEnergySettings;
+  const interval = settings.recoveryMinutes * 60_000;
+  const migrated = settleEnergy(city, 1000, settings);
+  assert.equal(migrated.energy, settings.capacity);
+  const drained = { ...migrated, ...energyPatch(migrated, -settings.capacity, 1000, settings) };
+  assert.equal(nextEnergyRecoveryAt(drained, settings), 1000 + interval);
+  assert.equal(settleEnergy(drained, 999 + interval, settings), drained);
+  const now = 1000 + 3 * interval + 30_000;
+  const recovered = settleEnergy(drained, now, settings);
+  assert.equal(recovered.energy, 6);
+  assert.equal(nextEnergyRecoveryAt(recovered, settings), 1000 + 4 * interval);
+  assert.equal(settleEnergy(recovered, now, settings), recovered);
+  assert.equal(energyPatch(recovered, -2, now, settings).energyUpdatedAt, recovered.energyUpdatedAt);
+  const full = settleEnergy(recovered, now + 24 * 60 * 60_000, settings);
+  assert.equal(full.energy, settings.capacity);
+  assert.equal(nextEnergyRecoveryAt(full, settings), null);
+  assert.equal(energyPatch(full, -1, now + 25 * 60 * 60_000, settings).energyUpdatedAt, now + 25 * 60 * 60_000);
+});
+
+test('completed quizzes grant green even with a low score and respect the city limit', () => {
+  assert.equal(computeQuizOutcome(1, 10, 60).greenDelta, 2);
+  assert.equal(computeQuizOutcome(7, 10, 60).greenDelta, 5);
+  assert.equal(computeQuizOutcome(7, 10, 99).greenDelta, 1);
+  assert.equal(computeQuizOutcome(7, 10, 100).greenDelta, 0);
+  assert.equal(computeQuizOutcome(1, 10, 60, 1, false).greenDelta, -5);
+});
+
 test('the 18 default board tiles apply their published rewards and restoration levels', () => {
   const board = readBoard();
+  const energySettings = { ...defaultEnergySettings, capacity: 24 };
   const { tiles } = board;
   assert.equal(tiles.length, 18);
   assert.equal(new Set(tiles.map(({ gridRow, gridCol }) => `${gridRow},${gridCol}`)).size, 18);
@@ -77,11 +108,14 @@ test('the 18 default board tiles apply their published rewards and restoration l
     assert.equal(tiles.filter((tile) => tile.kind === kind).length, count, kind);
   }
   const land = (index: number, settings: Partial<StudentProfile> = {}) => rollBoard({ ...city, ...settings,
-    boardPosition: (index + tiles.length - 1) % tiles.length, diceTurns: 1 }, board, defaultEnvironment, 'turn', () => 0, 5000);
+    boardPosition: (index + tiles.length - 1) % tiles.length, diceTurns: 1 }, board, defaultEnvironment, 'turn', () => 0, 5000, energySettings);
   assert.equal(land(0).student.coins, city.coins);
   assert.deepEqual([1, 6, 10, 15].map((index) => land(index).student.coins - city.coins), [20, 50, 80, 100]);
   assert.deepEqual([3, 12].map((index) => land(index).student.diamonds), [10, 15]);
-  assert.deepEqual([7, 16].map((index) => land(index, { energy: 9 }).student.energy), [11, 14]);
+  assert.deepEqual([7, 16].map((index) => land(index, { energy: 1, energyUpdatedAt: 0 }).student.energy), [3, 6]);
+  const capped = land(16, { energy: energySettings.capacity - 1, energyUpdatedAt: 0 });
+  assert.equal(capped.student.energy, energySettings.capacity);
+  assert.match(capped.result.message, /\+1 năng lượng/);
   assert.equal(land(5, { inventory: { broom: 1 } }).student.inventory?.broom, 3);
   assert.equal(land(5).student.greenIndex, 80);
   assert.equal(land(5, { greenIndex: 90 }).student.greenIndex, 90);
@@ -97,15 +131,15 @@ test('the 18 default board tiles apply their published rewards and restoration l
     const card = landed.challenge;
     assert(card);
     assert.equal(card.prompt, board.challenges.find(({ id }) => id === tiles[index].challengeId)?.prompt);
-    assert.equal(answerBoard(landed.student, card, card.correctIndex, defaultEnvironment, 5000).student.greenIndex, 70);
+    assert.equal(answerBoard(landed.student, card, card.correctIndex, defaultEnvironment, 5000, energySettings).student.greenIndex, 70);
   }
   const chance = land(2, { coins: 35 });
   const card = chance.challenge;
   assert(card);
   assert.equal(chance.student.boardChallenge?.kind, 'chance');
-  assert.equal(answerBoard(chance.student, card, card.correctIndex, defaultEnvironment, 5000).student.coins, 135);
-  assert.equal(answerBoard(chance.student, card, (card.correctIndex + 1) % 4, defaultEnvironment, 5000).student.coins, 0);
-  assert.equal(answerBoard(chance.student, card, null, defaultEnvironment, 5000).student.coins, 35);
+  assert.equal(answerBoard(chance.student, card, card.correctIndex, defaultEnvironment, 5000, energySettings).student.coins, 135);
+  assert.equal(answerBoard(chance.student, card, (card.correctIndex + 1) % 4, defaultEnvironment, 5000, energySettings).student.coins, 0);
+  assert.equal(answerBoard(chance.student, card, null, defaultEnvironment, 5000, energySettings).student.coins, 35);
 });
 
 test('daily hearts reset at midnight in Vietnam and retain existing hearts on the first day', () => {

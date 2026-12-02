@@ -29,6 +29,7 @@ import { QuestionReportPanel } from './QuestionReportPanel';
 import { isOfficialAttempt } from '../services/questionReport';
 import { BoardSettingsPanel } from './BoardSettingsPanel';
 import { CitySettingsPanel } from './CitySettingsPanel';
+import { EnergySettingsPanel } from './EnergySettingsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { MATH_CURRICULUM, MATH_REVIEW_LESSON, mathCompletions } from '../types/mathBank';
 import { QuestionContent } from './QuestionContent';
@@ -174,7 +175,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-extrabold text-slate-900">
-                  EduCity — Màn hình Giáo viên
+                  MATHZONE — Màn hình Giáo viên
                 </h1>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -219,7 +220,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               type="button"
               onClick={onLaunchStudentPreview}
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:brightness-105 cursor-pointer"
-              title="Trải nghiệm đảo và làm bài như học sinh để kiểm tra bộ đề"
+              title="Thăm thành phố và làm bài như học sinh để kiểm tra bộ đề"
             >
               <Eye className="h-4 w-4" />
               Kiểm tra như Học sinh
@@ -287,7 +288,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
       <main className="mx-auto max-w-7xl px-4 py-6">
         {loadError && activeTab !== 'settings' && <p role="alert" className="mb-4 text-sm text-rose-800">Không tải được dữ liệu. {loadError}</p>}
-        {activeTab === 'settings' && <div className="grid gap-4 lg:grid-cols-2"><QuizTimingSettings lessons={lessons} />{user?.role === 'admin' && <><CitySettingsPanel /><EnvironmentSettingsPanel /><BoardSettingsPanel /><HintSettingsPanel /></>}</div>}
+        {activeTab === 'settings' && <div className="grid gap-4 lg:grid-cols-2">
+          <QuizTimingSettings lessons={lessons} />
+          <EnergySettingsPanel />
+          {user?.role === 'admin' && <><CitySettingsPanel /><EnvironmentSettingsPanel /><BoardSettingsPanel /><HintSettingsPanel /></>}
+        </div>}
         {/* TAB 1: THỐNG KÊ & HỌC SINH */}
         {activeTab === 'question-report' && <QuestionReportPanel students={students} lessons={lessons} />}
         {activeTab === 'stats' && (
@@ -342,7 +347,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             {/* Thống kê theo 7 khu vực bài học */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
               <h2 className="mb-3 text-sm font-extrabold text-slate-900">
-                Thống kê kết quả theo 7 khu vực bài học trên đảo
+                Thống kê kết quả theo 7 khu vực bài học trong thành phố
               </h2>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {zoneBreakdown.map((item) => (
@@ -643,7 +648,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                           <span>{att.zoneTitle}</span>
                           <span>{new Date(att.completedAt).toLocaleString('vi-VN')}</span>
                         </div>
-                        {att.questionSource === 'builtin' && <span className="text-[10px] font-bold text-violet-700">Luyện tập EduCity</span>}
+                        {att.questionSource === 'builtin' && <span className="text-[10px] font-bold text-violet-700">Luyện tập MATHZONE</span>}
                         {att.isTeacherPreview && (
                           <span className="mt-1 inline-block rounded-full bg-violet-200 px-2 py-0.5 text-[10px] font-bold text-violet-900">
                             Lượt làm thử của Giáo viên

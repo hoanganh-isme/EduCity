@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Clock3, Lightbulb, Loader2, X } from 'lucide-react';
-import { type IslandZoneMeta } from '../constants/gameConfig';
+import { BookOpen, Clock3, Lightbulb, Loader2, X, Zap } from 'lucide-react';
+import type { IslandZoneMeta } from '../constants/gameConfig';
 import { canDeferQuizQuestion, deferQuizQuestion, getHintOffer, gradeQuiz, grantHint, isQuizReviewPending,
   quizAnswerCount, quizResumeIndex, setQuizDecision, type SessionQuestion } from '../../server/quizRules';
 import { timedQuizApi } from '../services/gameplayApi';
 import { computeQuizOutcome } from '../services/quizOutcome';
 import type { QuizOutcome } from '../types/game';
+import type { EnergySettings } from '../types/energy';
 import { defaultHintPolicy, getQuizSeconds, secondsUntilDeadline, type ActiveQuiz, type TimedQuiz } from '../types/timedQuiz';
 import { playCelebrationSound, playCorrectSound, playWrongSound } from '../utils/soundEffects';
 import { lessonSprite, Sprite } from '../game/sprites';
@@ -18,6 +19,11 @@ interface QuizModalProps {
   initialQuiz?: TimedQuiz | null;
   previewGreenIndex?: number;
   previewCoins?: number;
+  energy: number;
+  energySettings: EnergySettings;
+  nextEnergyAt: number | null;
+  cityClockOffset: number;
+  onStarted: () => void;
   onHintPurchased: (cost: number) => void;
   visible: boolean;
   onClose: (keepRunning: boolean) => void;
@@ -39,11 +45,13 @@ function renderTime(seconds: number) {
   return [Math.floor(seconds / 60), seconds % 60].map((value) => String(value).padStart(2, '0')).join(':');
 }
 
-export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, previewCoins = 0, onHintPurchased, visible, onClose, onFinished }: QuizModalProps) {
+export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, previewCoins = 0, energy, energySettings, nextEnergyAt,
+  cityClockOffset, onStarted, onHintPurchased, visible, onClose, onFinished }: QuizModalProps) {
   const [quiz, setQuiz] = useState<TimedQuiz | null>(initialQuiz);
   const [index, setIndex] = useState(initialQuiz?.status === 'started' ? nextIndex(initialQuiz) : 0);
   const [selected, setSelected] = useState<number | null>(null);
   const [remaining, setRemaining] = useState(remainingFor(initialQuiz));
+  const [energySeconds, setEnergySeconds] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [exams, setExams] = useState<{ id: string; title: string }[]>([]);
@@ -56,6 +64,8 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
   const timeoutRequested = useRef<string | null>(null);
   const mounted = useRef(true);
   const isPreview = previewGreenIndex !== undefined;
+  const { capacity, costPerQuestion, recoveryAmount, recoveryMinutes } = energySettings;
+  const nextRecoveryAmount = Math.min(recoveryAmount, capacity - energy);
   const beforeStart = quiz === null;
   const focus = useDialogFocus(visible, () => {
     if (!pending || quiz) onClose(!isPreview && quiz?.status === 'started');
@@ -71,6 +81,14 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
     });
     return () => { active = false; };
   }, [beforeStart, isPreview, zoneMeta.id]);
+
+  useEffect(() => {
+    if (!visible || !beforeStart || nextEnergyAt === null) return;
+    const update = () => setEnergySeconds(secondsUntilDeadline(nextEnergyAt, Date.now() + cityClockOffset));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [beforeStart, cityClockOffset, nextEnergyAt, visible]);
 
   useEffect(() => {
     mounted.current = true;
@@ -121,7 +139,11 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
     requestId.current ??= crypto.randomUUID();
     const id = requestId.current;
     void run(async () => {
-      if (!isPreview) return timedQuizApi.start(zoneMeta.id, id, examId || undefined);
+      if (!isPreview) {
+        const started = await timedQuizApi.start(zoneMeta.id, id, examId || undefined);
+        if (started.status === 'started') onStarted();
+        return started;
+      }
       const [{ questions, source, hintPolicy }, { timing }] = await Promise.all([
         timedQuizApi.previewQuestions(zoneMeta.id), timedQuizApi.settings(),
       ]);
@@ -151,7 +173,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
         completedAt, durationSeconds: Math.floor((completedAt - quiz.startedAt) / 1000),
         completionReason: now >= quiz.deadlineAt ? 'timeout' : 'submitted',
         answers, outcome: computeQuizOutcome(answers.filter((item) => item.isCorrect).length, answers.length, previewGreenIndex,
-          answers.filter((item) => item.firstAnswerCorrect).length),
+          answers.filter((item) => item.firstAnswerCorrect).length, quizResumeIndex(quiz.decisions) === quiz.questions.length),
       };
     });
   }, [quiz, run, previewGreenIndex]);
@@ -268,7 +290,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
           <progress aria-label="Tiến độ bài làm" max={quiz.questions.length} value={answeredCount} />
           <b>{answeredCount}/{quiz.questions.length}</b>
         </div>}
-        {quiz?.status === 'started' && quiz.questionSource === 'builtin' && <p className="mb-3 text-xs font-semibold text-violet-700">Bộ câu hỏi luyện tập của EduCity</p>}
+        {quiz?.status === 'started' && quiz.questionSource === 'builtin' && <p className="mb-3 text-xs font-semibold text-violet-700">Bộ câu hỏi luyện tập của MATHZONE</p>}
         {error && <p role="alert" className="mb-3 rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-800">{error}</p>}
         {quiz?.status === 'started' && remaining <= 60 && (
           <p role="status" className="mb-3 text-sm font-semibold text-rose-700">
@@ -281,6 +303,13 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
               <Sprite asset={lessonSprite[zoneMeta.artType]} /><p>{zoneMeta.subtitle || zoneMeta.title}</p>
             </div>
             <p className="text-sm text-slate-600">Đồng hồ bắt đầu khi bạn vào bài và tiếp tục chạy nếu bạn đóng cửa sổ.</p>
+            {!isPreview && <div className="rounded-xl bg-violet-50 p-3 text-sm text-violet-950">
+              <p className="flex items-center gap-1.5 font-bold"><Zap size={16} aria-hidden="true" /> Năng lượng {energy}/{capacity}</p>
+              <p className="mt-1">Mỗi câu dùng {costPerQuestion} năng lượng, tối đa {capacity} mỗi bài. Hồi {recoveryAmount} năng lượng mỗi {recoveryMinutes} phút.</p>
+              {energy === 0 && <p className="mt-1 font-semibold">Hết năng lượng. Em hãy nghỉ mắt một chút nhé!</p>}
+              {nextEnergyAt !== null && energySeconds !== null &&
+                <p className="mt-1 font-semibold">{energySeconds > 0 ? `Hồi ${nextRecoveryAmount} năng lượng sau ${renderTime(energySeconds)}` : 'Đang cập nhật năng lượng…'}</p>}
+            </div>}
             {exams.length > 0 && (
               <label className="block text-sm font-semibold">Bộ câu hỏi
                 <select className="ml-2 rounded-lg border p-2" value={examId} onChange={(event) => setExamId(event.target.value)} disabled={pending}>
@@ -289,7 +318,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
                 </select>
               </label>
             )}
-            <button type="button" onClick={start} disabled={pending} className={primary}>{pending ? 'Đang mở bài…' : 'Bắt đầu hoặc tiếp tục'}</button>
+            <button type="button" onClick={start} disabled={pending || (!isPreview && energy === 0)} className={primary}>{pending ? 'Đang mở bài…' : 'Bắt đầu hoặc tiếp tục'}</button>
           </div>
         ) : quiz.status === 'completed' ? (
           <div className="space-y-3">
@@ -299,7 +328,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
               {[
                 ['Xu nhận được', `+${quiz.outcome.coinsEarned}`, 'bg-amber-50 text-amber-900'],
                 ['Lượt xúc xắc', `+${quiz.outcome.diceTurnsEarned}`, 'bg-indigo-50 text-indigo-900'],
-                ['Môi trường xanh', `${quiz.outcome.greenDelta >= 0 ? '+' : ''}${quiz.outcome.greenDelta}%`, 'bg-emerald-50 text-emerald-900'],
+                ['Điểm Xanh', `${quiz.outcome.greenDelta > 0 ? '+' : ''}${quiz.outcome.greenDelta}`, 'bg-emerald-50 text-emerald-900'],
                 ['Điểm học tập', `+${quiz.outcome.scoreEarned}`, 'bg-violet-50 text-violet-900'],
               ].map(([label, value, color]) => (
                 <div key={label} className={`rounded-xl px-3 py-2 ${color}`}>
@@ -321,7 +350,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
                 {item.explanation && <p className="mt-1 text-slate-600">{item.explanation}</p>}
               </details>
             ))}
-            <button type="button" className={primary} onClick={() => onClose(false)}>Về bản đồ đảo</button>
+            <button type="button" className={primary} onClick={() => onClose(false)}>Về bản đồ thành phố</button>
           </div>
         ) : remaining === 0 || !question ? (
           <div className="space-y-3">

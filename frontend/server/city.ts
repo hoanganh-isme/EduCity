@@ -4,11 +4,12 @@ import { heartPatch, settleDailyHearts } from '../src/services/cityActions.js';
 import { answerBoard, rollBoard } from '../src/services/boardPlay.js';
 import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction.js';
 import { buyShopItem, settleEnvironment, useShopItem, walletChanges } from '../src/services/environment.js';
+import { settleEnergy } from '../src/services/energy.js';
 import type { StudentProfile } from '../src/types/game.js';
 import type { CityHistoryEntry } from '../src/types/environment.js';
 import type { BoardRoll, ChallengeSetting } from '../src/types/board.js';
 import { BOARD_PATH, readBoard } from './boardSettings.js';
-import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop } from './citySettings.js';
+import { CONSTRUCTION_PATH, ENERGY_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnergySettings, readEnvironment, readShop } from './citySettings.js';
 import { documentId, RequestError } from './quizRules.js';
 import { isDefaultLesson, readCatalogLesson } from './lessonCatalog.js';
 
@@ -25,8 +26,8 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
   const studentRef = db.doc(`students/${uid}`);
   const pendingRef = db.doc(`board_pending/${uid}`);
   return db.runTransaction(async (tx) => {
-    const [receipt, current, config, environmentConfig, shopConfig, boardConfig, pendingSnapshot] = await tx.getAll(
-      receiptRef, studentRef, db.doc(CONSTRUCTION_PATH), db.doc(ENVIRONMENT_PATH), db.doc(SHOP_PATH), db.doc(BOARD_PATH),
+    const [receipt, current, config, environmentConfig, shopConfig, boardConfig, energyConfig, pendingSnapshot] = await tx.getAll(
+      receiptRef, studentRef, db.doc(CONSTRUCTION_PATH), db.doc(ENVIRONMENT_PATH), db.doc(SHOP_PATH), db.doc(BOARD_PATH), db.doc(ENERGY_PATH),
       ...(kind === 'board-answer' ? [pendingRef] : []),
     );
     const student = current.data() as StudentProfile | undefined;
@@ -36,8 +37,10 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
     const environment = readEnvironment(environmentConfig.data());
     const shop = readShop(shopConfig.data());
     const board = readBoard(boardConfig.data());
-    const cityConfig = { construction, environment, shop, boardTiles: board.tiles, serverNow: now };
-    const settled = settleDailyHearts(settleConstruction(settleEnvironment(student, environment, now), now), now);
+    const energySettings = readEnergySettings(energyConfig.data());
+    const cityConfig = { construction, environment, shop, energySettings, boardTiles: board.tiles, serverNow: now };
+    const progressed = settleConstruction(settleEnvironment(student, environment, now), now);
+    const settled = settleEnergy(settleDailyHearts(progressed, now), now, energySettings);
     const versionAt = Math.max(now, (student.updatedAt ?? 0) + 1);
     const snapshot = settled === student ? student : { ...settled, updatedAt: versionAt };
     if (kind === 'progress') {
@@ -115,7 +118,7 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
           break;
         case 'roll': {
           if ((settled.boardVersion ?? 0) !== input.expectedBoardVersion) throw new RequestError(409, 'Bàn chơi đã thay đổi. Hãy tải lại thành phố.');
-          const next = rollBoard(settled, board, environment, receiptId, (size) => randomInt(size), now);
+          const next = rollBoard(settled, board, environment, receiptId, (size) => randomInt(size), now, energySettings);
           patch = next.student;
           roll = next.result;
           freshChallenge = next.challenge;
@@ -127,7 +130,7 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
           if (settled.boardChallenge?.id !== id) throw new RequestError(409, 'Thử thách này đã kết thúc.');
           const pending = pendingSnapshot?.data() as { challenge?: ChallengeSetting; completed?: boolean } | undefined;
           if (pending?.challenge?.id !== id || pending.completed) throw new RequestError(409, 'Không tìm thấy thử thách đang làm.');
-          const result = answerBoard(settled, pending.challenge, input.choice, environment, now);
+          const result = answerBoard(settled, pending.challenge, input.choice, environment, now, energySettings);
           patch = result.student;
           boardAnswer = { correct: result.correct, answer: result.answer };
           const activity = pending.challenge.kind === 'chance' ? 'Thẻ Cơ hội' : 'Thử thách môi trường';

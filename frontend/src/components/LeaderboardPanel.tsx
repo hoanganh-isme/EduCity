@@ -21,7 +21,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = React.memo(
             </div>
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">Bảng xếp hạng</h2>
-              <p className="text-[11px] text-slate-500">Top kiến trúc sư nhí EduCity</p>
+              <p className="text-[11px] text-slate-500">Top kiến trúc sư nhí MATHZONE</p>
             </div>
           </div>
 

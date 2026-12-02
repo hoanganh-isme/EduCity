@@ -3,6 +3,7 @@ import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/fir
 import { GAME_RULES, ISLAND_ZONES, type IslandZoneMeta } from '../src/constants/gameConfig.js';
 import { MATH_CURRICULUM, MATH_REVIEW_LESSON, MATH_SOURCE_LESSONS } from '../src/types/mathBank.js';
 import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome.js';
+import { energyPatch, settleEnergy } from '../src/services/energy.js';
 import type { Question, QuizAttempt, StudentProfile } from '../src/types/game.js';
 import {
   defaultQuizTiming, defaultHintPolicy, getQuizSeconds, MAX_QUIZ_SECONDS, MIN_QUIZ_SECONDS,
@@ -13,6 +14,7 @@ import { currentWrongIndex, deferQuizQuestion, documentId, getHintOffer, gradeQu
   readQuestion, RequestError, setQuizDecision, type SessionQuestion } from './quizRules.js';
 import { HINT_PATH, readHintPolicy } from './hintSettings.js';
 import { isDefaultLesson, loadLessonCatalog, readCatalogLesson } from './lessonCatalog.js';
+import { ENERGY_PATH, readEnergySettings } from './citySettings.js';
 
 interface QuizSession {
   status: 'started' | 'completed';
@@ -92,7 +94,7 @@ async function finalize(
   const zone = sessionLesson(session);
   const answers = gradeQuiz(session.questions, session.decisions);
   const outcome = computeQuizOutcome(answers.filter((answer) => answer.isCorrect).length, answers.length, student.greenIndex,
-    answers.filter((answer) => answer.firstAnswerCorrect).length);
+    answers.filter((answer) => answer.firstAnswerCorrect).length, quizResumeIndex(session.decisions) === session.questions.length);
   const completedAt = Math.min(now, session.deadlineAt);
   const durationSeconds = Math.max(0, Math.floor((completedAt - session.startedAt) / 1000));
   const completionReason = now >= session.deadlineAt ? 'timeout' : 'submitted';
@@ -204,7 +206,10 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
         ? finalize(db, tx, existingId, existing, now, pointer)
         : quizView(existingId, existing, now);
     }
-    if (!(await tx.get(db.doc(`students/${uid}`))).exists) {
+    const studentRef = db.doc(`students/${uid}`);
+    const [studentDoc, energyDoc] = await tx.getAll(studentRef, db.doc(ENERGY_PATH));
+    const student = studentDoc.data() as StudentProfile | undefined;
+    if (!student) {
       throw new RequestError(404, 'Không tìm thấy hồ sơ học sinh.');
     }
     const timing = readTiming((await tx.get(db.doc(settingsPath))).data());
@@ -221,6 +226,13 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
       throw new RequestError(422, 'Nội dung bộ câu hỏi vượt quá giới hạn lưu trữ.');
     }
     const startedAt = Date.now();
+    const energySettings = readEnergySettings(energyDoc.data());
+    const chargedStudent = settleEnergy(student, startedAt, energySettings);
+    const available = chargedStudent.energy ?? energySettings.capacity;
+    const cost = Math.min(energySettings.capacity, questions.length * energySettings.costPerQuestion);
+    if (available < cost) {
+      throw new RequestError(409, `Bài này cần ${cost} năng lượng. Em đang có ${available}/${energySettings.capacity}. Hãy nghỉ một chút để hồi đủ năng lượng.`);
+    }
     const deadlineAt = startedAt + getQuizSeconds(timing, lessonId, examId) * 1000;
     const session: QuizSession = {
       status: 'started', uid, lessonId, ...(examId ? { examId } : {}), startedAt, deadlineAt, questions,
@@ -231,6 +243,8 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
     };
     tx.create(db.doc(sessionPath(id)), session);
     tx.set(pointer.ref, { sessionId: id, deadlineAt });
+    tx.update(studentRef, { ...energyPatch(chargedStudent, -cost, startedAt, energySettings),
+      updatedAt: Math.max(startedAt, (student.updatedAt ?? 0) + 1) });
     return quizView(id, session, startedAt);
   });
 }
