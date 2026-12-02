@@ -7,6 +7,7 @@ import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firest
 import handler from '../api/gameplay';
 import { firebaseAdmin } from '../server/firebaseAdmin';
 import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
+import { MATH_CURRICULUM } from '../src/types/mathBank';
 
 const projectId = 'demo-educity';
 assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
@@ -75,11 +76,12 @@ before(async () => {
   for (const id of ['qa', 'qb', 'qc']) {
     bank.set(db.doc(`questions/${id}`), {
       lessonId: zone, zoneId: zone, zone: 'lesson', lessonTopic: 'Toán học',
+      curriculumVersion: MATH_CURRICULUM,
       prompt: `Nội dung ${id}`, options: ['Đúng', 'Sai', 'Sai nữa', 'Cũng sai'], correctIndex: 0, explanation: 'Giải thích',
       hintLevel1: 'Xem lại dữ kiện của bài.', hintLevel2: 'Thử kiểm tra lần lượt các điều kiện.',
     });
   }
-  bank.set(db.doc('exams/exam-1'), { lessonId: zone, isActive: true, title: 'Đề thử nghiệm', questionIds: ['qa', 'qb', 'qc'] });
+  bank.set(db.doc('exams/exam-1'), { lessonId: zone, isActive: true, title: 'Đề thử nghiệm', questionIds: ['qa', 'qb', 'qc'], curriculumVersion: MATH_CURRICULUM });
   await bank.commit();
   url = artifactUrl ?? await listen(server);
 });
@@ -254,13 +256,19 @@ test('build, upgrade and board actions commit a retry only once', async () => {
   assert.equal(played.student.diceTurns, retried.student.diceTurns);
 });
 
-test('built-in questions are served privately for an empty Firebase lesson', async () => {
-  const started = await post(other.idToken, { action: 'start', lessonId: 'zone-lesson-7', requestId: 'builtin-only' });
-  assert(started.questions.length > 0);
-  assert(started.questions.every((question: { id: string }) => question.id.startsWith('q-comp-')));
-  assert.equal('correctIndex' in started.questions[0], false);
-  await post(other.idToken, { action: 'submit', attemptId: started.attemptId });
-  assert.equal((await db.doc(`quiz_attempts/${started.attemptId}`).get()).get('questionSource'), 'builtin');
+test('static math lessons exclude archived and pending-review questions', async () => {
+  const oldLesson = db.doc('lessons/zone-lesson-6');
+  const oldQuestion = db.doc('questions/old-lesson6');
+  await oldLesson.set({ title: 'Tên bài cũ', isActive: false });
+  await oldQuestion.set({ zoneId: 'zone-lesson-6', zone: 'lesson', prompt: 'Câu cũ', options: ['A', 'B', 'C'], correctIndex: 0 });
+  await post(other.idToken, { action: 'start', lessonId: 'zone-lesson-6', requestId: 'archived-lesson-test' }, 404);
+  await oldLesson.delete();
+  await oldQuestion.delete();
+  const review = await post(other.idToken, { action: 'start', lessonId: 'zone-lesson-7', requestId: 'shared-math-pool' });
+  assert.equal(review.title, 'Ôn tập tổng hợp');
+  assert.deepEqual(review.questions.map(({ id }: { id: string }) => id).sort(), ['qa', 'qb', 'qc']);
+  assert.equal('correctIndex' in review.questions[0], false);
+  await post(other.idToken, { action: 'submit', attemptId: review.attemptId });
 });
 
 test('pollution, item purchase and cleanup are atomic and have student history', async () => {
@@ -376,7 +384,8 @@ test('hint purchases survive reload, charge exactly once and keep first-answer a
   assert.equal(qa.firstWrong, 1);
   assert.equal(qa.correctAfterSupport, 1);
   const fallbackReport = await post(teacher.idToken, { ...filter, examId: '', lessonId: 'zone-lesson-7' });
-  assert.deepEqual(fallbackReport.rows, []);
+  assert.equal(fallbackReport.rows.length, 3);
+  assert(fallbackReport.rows.every((row: { firstResponses: number }) => row.firstResponses === 0));
 });
 
 test('teacher-created lessons appear on student maps and retain active assignments when hidden', async () => {

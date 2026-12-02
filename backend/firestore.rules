@@ -95,7 +95,8 @@ service cloud.firestore {
       allow read: if isStaff();
       allow create, update: if isStaff()
         && request.resource.data.zone in ['lesson', 'synthesis', 'competition']
-        && request.resource.data.options.size() == 4;
+        && request.resource.data.options is list
+        && request.resource.data.options.size() in [3, 4];
       allow delete: if isStaff();
     }
 

@@ -39,7 +39,7 @@ export function WorldCamera({ children }: { children: ReactNode }) {
   }
 
   function down(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || (event.target as Element).closest('[data-camera-control]')) return;
+    if (event.button !== 0) return;
     if (!fingers.current.size) {
       blockClick.current = false;
       origin.current = { x: event.clientX, y: event.clientY };
@@ -76,22 +76,24 @@ export function WorldCamera({ children }: { children: ReactNode }) {
     }
   }
 
-  return <div aria-label="Bản đồ tương tác" className={`edu25d-camera ${dragging ? 'is-dragging' : ''}`}
-    ref={frame} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
-    onLostPointerCapture={end} onPointerLeave={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) end(event); }}
-    onClickCapture={(event) => {
-      if (blockClick.current && event.detail > 0 && !(event.target as Element).closest('[data-camera-control]')) {
-        event.preventDefault();
-        event.stopPropagation();
-        blockClick.current = false;
-      }
-    }}>
-    <div className="edu25d-camera-world" data-zoom={pose.zoom.toFixed(2)}
-      style={{ width: WORLD_WIDTH, height: WORLD_HEIGHT, transform:
-        `translate(calc(-50% + ${pose.x}px), calc(-50% + ${pose.y}px)) scale(${fit * pose.zoom})` }}>
-      {children}
+  return <div className="edu25d-camera-shell">
+    <div aria-label="Bản đồ tương tác" className={`edu25d-camera ${dragging ? 'is-dragging' : ''}`}
+      ref={frame} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+      onLostPointerCapture={end} onPointerLeave={(event) => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) end(event); }}
+      onClickCapture={(event) => {
+        if (blockClick.current && event.detail > 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          blockClick.current = false;
+        }
+      }}>
+      <div className="edu25d-camera-world" data-zoom={pose.zoom.toFixed(2)}
+        style={{ width: WORLD_WIDTH, height: WORLD_HEIGHT, transform:
+          `translate(calc(-50% + ${pose.x}px), calc(-50% + ${pose.y}px)) scale(${fit * pose.zoom})` }}>
+        {children}
+      </div>
     </div>
-    <div className="edu25d-camera-tools" data-camera-control>
+    <div className="edu25d-camera-tools">
       <button type="button" aria-label="Thu nhỏ" title="Thu nhỏ" disabled={pose.zoom <= 1} onClick={() => adjust({ scale: 1 / 1.25 })}><Minus /></button>
       <button type="button" aria-label="Đặt lại bản đồ" title="Đặt lại bản đồ" onClick={() => setPose(initial)}><LocateFixed /></button>
       <button type="button" aria-label="Phóng to" title="Phóng to" disabled={pose.zoom >= 2.5} onClick={() => adjust({ scale: 1.25 })}><Plus /></button>

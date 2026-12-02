@@ -4,6 +4,7 @@ import { ISLAND_PLOTS, type IslandZoneMeta } from '../constants/gameConfig';
 import type { StudentProfile } from '../types/game';
 import type { BuildingJob } from '../types/cityWorld';
 import { visibleLitter } from '../types/environment';
+import { mathCompletions } from '../types/mathBank';
 import type { IslandVisitMode } from '../components/IslandMap';
 import { buildingSprite, lessonSprite, Sprite, type SpriteKey } from './sprites';
 import { lessonArt, plotArt, plaza, type WorldPoint } from './worldLayout';
@@ -119,7 +120,7 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
     return () => window.clearTimeout(timer);
   }, [burst]);
 
-  const doneIds = new Set(student.completedZoneIds);
+  const doneIds = new Set(mathCompletions(student.completedZoneIds));
   const lessons = currentLessons.map((site) => ({ ...site, done: doneIds.has(site.zone.id) }));
   const completed = zones.filter(({ id }) => doneIds.has(id)).length;
   const dirty = student.greenIndex < warningThreshold;
@@ -184,13 +185,15 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
       {lessons.map(({ zone, art, done }) => {
         const trash = litter[zone.id] ?? 0;
         const trees = student.plantedTrees?.[zone.id] ?? 0;
+        const litterPosition = { left: art.litter.x - art.x, top: art.litter.y - art.y };
+        const plantingPosition = { left: art.planting.x - art.x, top: art.planting.y - art.y };
         const pile = <><Sprite asset="litter" />{trash > 1 && <Sprite asset="litter" className="edu25d-litter-extra" />}
           <span>Cấp {trash}</span></>;
         return <div className="edu25d-site-anchor" key={zone.id} style={project(art)}>
-          {trash > 0 && (visit ? <div className="edu25d-litter" title={`Rác cấp ${trash}`} data-litter-zone={zone.id}>{pile}</div>
-            : <button type="button" className="edu25d-litter" aria-label={`Dọn rác cấp ${trash} tại ${zone.shortLabel}`}
+          {trash > 0 && (visit ? <div className="edu25d-litter" style={litterPosition} title={`Rác cấp ${trash}`} data-litter-zone={zone.id}>{pile}</div>
+            : <button type="button" className="edu25d-litter" style={litterPosition} aria-label={`Dọn rác cấp ${trash} tại ${zone.shortLabel}`}
               title={`Dọn rác cấp ${trash}`} data-litter-zone={zone.id} onClick={() => onCleanup(zone.id)}>{pile}</button>)}
-          {trees > 0 && <div className="edu25d-grown" title={`${trees} cây đã trồng`}><Sprite asset="tree" />{trees > 1 && <Sprite asset="tree" className="edu25d-grown-extra" />}</div>}
+          {trees > 0 && <div className="edu25d-grown" style={plantingPosition} title={`${trees} cây đã trồng`}><Sprite asset="tree" />{trees > 1 && <Sprite asset="tree" className="edu25d-grown-extra" />}</div>}
           <button type="button" className={`edu25d-site ${done ? 'is-complete' : ''} ${activeLessonId === zone.id ? 'is-studying' : ''}`}
             aria-label={`${zone.shortLabel} · ${done ? 'Đã hoàn thành' : activeLessonId === zone.id ? 'Đang học' : 'Mở bài học'}`}
             title={zone.title} disabled={Boolean(visit)} onClick={() => onSelectZone(zone)} data-lesson-site={zone.id}

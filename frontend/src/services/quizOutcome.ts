@@ -1,4 +1,5 @@
 import { GAME_RULES } from '../constants/gameConfig.js';
+import { completionKey } from '../types/mathBank.js';
 import { clampGreen, greenStatusPatch } from '../types/environment.js';
 import type { QuizOutcome, StudentProfile } from '../types/game.js';
 
@@ -17,14 +18,15 @@ export function computeQuizOutcome(correctCount: number, totalQuestions: number,
   };
 }
 
-export function quizStudentPatch(student: StudentProfile, outcome: QuizOutcome, lessonId: string, now: number) {
+export function quizStudentPatch(student: StudentProfile, outcome: QuizOutcome, lessonId: string, now: number, curriculum?: string) {
+  const key = completionKey(lessonId, curriculum);
   const completedZoneIds = student.completedZoneIds ?? [];
   return {
     coins: Math.max(0, student.coins + outcome.coinsEarned - outcome.environmentPenaltyCoins),
     ...greenStatusPatch(student, outcome.greenDelta, now),
     diceTurns: student.diceTurns + outcome.diceTurnsEarned,
     learningScore: (student.learningScore ?? 0) + outcome.scoreEarned,
-    completedZoneIds: outcome.diceTurnsEarned > 0 && !completedZoneIds.includes(lessonId)
-      ? [...completedZoneIds, lessonId] : completedZoneIds,
+    completedZoneIds: outcome.diceTurnsEarned > 0 && !completedZoneIds.includes(key)
+      ? [...completedZoneIds, key] : completedZoneIds,
   };
 }

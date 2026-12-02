@@ -3,6 +3,7 @@ import { Pencil, PlusCircle, X } from 'lucide-react';
 import type { IslandZoneMeta } from '../constants/gameConfig';
 import { createQuestion, updateQuestion } from '../services/questionService';
 import { LessonTopic, Question, QuestionDifficulty, QuestionZone } from '../types/game';
+import { MATH_CURRICULUM, MATH_REVIEW_LESSON } from '../types/mathBank';
 
 interface TeacherQuestionModalProps {
   lessons: IslandZoneMeta[];
@@ -24,10 +25,10 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
       initialQuestion?.difficulty ?? 'medium'
     );
     const [prompt, setPrompt] = useState(initialQuestion?.prompt ?? '');
-    const [options, setOptions] = useState<string[]>(
-      initialQuestion?.options?.length === 4 ? initialQuestion.options : ['', '', '', '']
-    );
-    const [correctIndex, setCorrectIndex] = useState(initialQuestion?.correctIndex ?? 0);
+    const [options, setOptions] = useState<string[]>(initialQuestion?.options ?? ['', '', '', '']);
+    const [correctIndex, setCorrectIndex] = useState(initialQuestion?.correctIndex ?? -1);
+    const [status, setStatus] = useState<NonNullable<Question['status']>>(initialQuestion?.status ?? 'active');
+    const math = !initialQuestion || initialQuestion.curriculumVersion === MATH_CURRICULUM;
     const [hintLevel1, setHintLevel1] = useState(initialQuestion?.hintLevel1 ?? '');
     const [hintLevel2, setHintLevel2] = useState(initialQuestion?.hintLevel2 ?? '');
     const [explanation, setExplanation] = useState(initialQuestion?.explanation ?? '');
@@ -40,8 +41,12 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
 
     const handleSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!prompt.trim() || options.some((o) => !o.trim())) {
-        setFeedback('Vui lòng nhập đầy đủ nội dung câu hỏi và 4 đáp án.');
+      if (!prompt.trim() || options.some((o) => !o.trim()) || (math && (!zoneId || zoneId === MATH_REVIEW_LESSON))) {
+        setFeedback('Hãy chọn bài nguồn và nhập đầy đủ nội dung, phương án.');
+        return;
+      }
+      if (status === 'active' && (correctIndex < 0 || correctIndex >= options.length)) {
+        setFeedback('Hãy chọn đáp án đúng trước khi cho học sinh sử dụng câu hỏi.');
         return;
       }
 
@@ -56,6 +61,9 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
           prompt,
           options,
           correctIndex,
+          status,
+          ...(math ? { curriculumVersion: MATH_CURRICULUM } : {}),
+          sourceSha256: initialQuestion?.sourceSha256,
           explanation,
           hintLevel1,
           hintLevel2,
@@ -70,6 +78,7 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
           setFeedback('Đã lưu câu hỏi mới thành công!');
           setPrompt('');
           setOptions(['', '', '', '']);
+          setCorrectIndex(-1);
           setExplanation('');
           setHintLevel1('');
           setHintLevel2('');
@@ -107,7 +116,7 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
 
           <form onSubmit={handleSubmit} className="space-y-3.5 text-sm">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block">
+              {!math && <label className="block">
                 <span className="mb-1 block text-xs font-bold text-slate-700">Khu vực</span>
                 <select
                   value={zone}
@@ -118,9 +127,9 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
                   <option value="synthesis">Khu Tổng hợp</option>
                   <option value="competition">Thi đấu nâng cao</option>
                 </select>
-              </label>
+              </label>}
 
-              {zone === 'lesson' && (
+              {!math && zone === 'lesson' && (
                 <label className="block">
                   <span className="mb-1 block text-xs font-bold text-slate-700">Chủ đề bài học</span>
                   <select
@@ -137,7 +146,7 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
 
               <label className="block">
                 <span className="mb-1 block text-xs font-bold text-slate-700">
-                  Gắn riêng cho công trình (tùy chọn)
+                  {math ? 'Bài học nguồn' : 'Gắn riêng cho công trình (tùy chọn)'}
                 </span>
                 <select
                   value={zoneId}
@@ -152,8 +161,8 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
                   }}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium"
                 >
-                  <option value="">Dùng chung theo khu vực / chủ đề</option>
-                  {lessons.map((z) => (
+                  <option value="">{math ? 'Chọn bài học' : 'Dùng chung theo khu vực / chủ đề'}</option>
+                  {lessons.filter((lesson) => !math || lesson.id !== MATH_REVIEW_LESSON).map((z) => (
                     <option key={z.id} value={z.id}>
                       {z.shortLabel} ({z.badge})
                     </option>
@@ -188,8 +197,13 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
 
             <div className="space-y-2">
               <span className="block text-xs font-bold text-slate-700">
-                4 Đáp án (chọn nút tròn cho đáp án đúng)
+                Phương án trả lời (chọn nút tròn cho đáp án đúng)
               </span>
+              <label>Số phương án <select value={options.length} onChange={(event) => {
+                const count = Number(event.target.value);
+                setOptions((previous) => Array.from({ length: count }, (_, index) => previous[index] ?? ''));
+                if (correctIndex >= count) setCorrectIndex(-1);
+              }}><option>3</option><option>4</option></select></label>
               {options.map((opt, idx) => (
                 <div key={idx} className="flex items-center gap-2">
                   <input
@@ -209,6 +223,15 @@ export const TeacherQuestionModal: React.FC<TeacherQuestionModalProps> = React.m
                 </div>
               ))}
             </div>
+
+            <label className="block text-xs font-bold">Trạng thái
+              <select value={status} onChange={(event) => setStatus(event.target.value as NonNullable<Question['status']>)}
+                className="mt-1 block w-full rounded-xl border border-slate-300 p-2">
+                <option value="active">Cho học sinh sử dụng</option>
+                <option value="needsReview">Cần xác minh</option>
+                <option value="inactive">Tạm ẩn</option>
+              </select>
+            </label>
 
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="text-xs font-bold text-slate-700">Gợi ý miễn phí

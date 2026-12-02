@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { MATH_CURRICULUM } from '../types/mathBank';
 import type { IslandZoneMeta } from '../constants/gameConfig';
 import { loadQuestionReport, timedQuizApi } from '../services/gameplayApi';
 import { mergeQuestionPages, type QuestionPerformance, type ReportCursor } from '../services/questionReport';
@@ -43,7 +44,7 @@ export function QuestionReportPanel({ students, lessons }: { students: StudentPr
     const start = new Date(from + 'T00:00:00');
     const end = new Date(to + 'T00:00:00');
     end.setDate(end.getDate() + 1);
-    const filter = { from: start.getTime(), until: end.getTime(), className, studentId, lessonId, examId };
+    const filter = { from: start.getTime(), until: end.getTime(), className, studentId, lessonId, examId, curriculumVersion: MATH_CURRICULUM };
     const aggregate = new Map<string, QuestionPerformance>();
     let cursor: ReportCursor | null = null;
     let count = 0;

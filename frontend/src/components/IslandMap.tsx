@@ -19,6 +19,7 @@ import {
   IslandZoneMeta,
 } from '../constants/gameConfig';
 import { BuiltStructure, VisitCity } from '../types/game';
+import { mathCompletions } from '../types/mathBank';
 import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld';
 import { playBuildSound, playCelebrationSound, playClickSound } from '../utils/soundEffects';
 import { PlotBuildingSvg, TrophyPodiumSvg, ZoneBuildingSvg } from './IslandArtwork';
@@ -101,7 +102,7 @@ export const IslandMap: React.FC<IslandMapProps> = React.memo(
 
     const displayedBuildings = visitMode ? visitMode.target.buildings : buildings;
     const displayedCompletedIds = visitMode
-      ? visitMode.target.completedZoneIds ?? []
+      ? mathCompletions(visitMode.target.completedZoneIds)
       : completedZoneIds;
     const displayedName = visitMode ? visitMode.target.name : studentName;
     const displayedScore = visitMode ? visitMode.target.competitionScore : competitionScore;

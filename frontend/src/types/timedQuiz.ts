@@ -1,4 +1,5 @@
 import type { QuizAnswerDetail, QuizOutcome } from './game.js';
+import type { QuestionBlock } from './mathBank.js';
 
 export const DEFAULT_QUIZ_SECONDS = 600;
 export const MIN_QUIZ_SECONDS = 10;
@@ -67,7 +68,7 @@ export interface ActiveQuiz {
   startedAt: number;
   deadlineAt: number;
   serverNow: number;
-  questions: { id: string; prompt: string; options: string[] }[];
+  questions: { id: string; prompt: string; options: string[]; blocks?: QuestionBlock[] }[];
   decisions: (QuizDecision | null)[];
   resumeIndex?: number;
   hintOffers?: (HintOffer | null)[];

@@ -39,11 +39,14 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
   const password = 'graphics-test-only';
   const name = 'Minh Anh';
   const { uid } = await auth.createUser({ email: `${username}@login.educity.app`, password });
+  const teacherName = `math-teacher-${now}`;
+  const teacher = await auth.createUser({ email: `${teacherName}@login.educity.app`, password });
   const city = db.doc(`students/${uid}`);
   const board = db.doc('game_settings/board');
   const previousBoard = await board.get();
   const seed = db.batch();
   seed.set(db.doc(`users/${uid}`), { role: 'student', username, displayName: name });
+  seed.set(db.doc(`users/${teacher.uid}`), { role: 'teacher', username: teacherName, displayName: 'Giáo viên kiểm thử' });
   seed.set(city, {
     id: uid, name, className: '5A1', coins: 240, diamonds: 8, greenIndex: 27, diceTurns: 3,
     competitionScore: 20, buildings: [{ plotId: 'plot-1', buildingType: 'eco-park', name: 'Công Viên Cây Xanh', level: 1, builtAt: now }],
@@ -55,13 +58,9 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
     tiles: defaultBoardTiles.map((tile) => ({ ...tile, kind: 'coins', coins: 17, diamonds: 0, greenDelta: 0, itemId: '' })),
     events: [], challenges: [],
   });
-  seed.set(db.doc('lessons/graphics-catalog'), {
+  seed.set(db.doc('lessons/zone-lesson-5'), {
     title: 'Khảo sát hồ nước', shortLabel: 'Khảo sát hồ nước', zone: 'lesson', topic: 'Khoa học',
-    artType: 'bio', isActive: true, order: 50,
-  });
-  seed.set(db.doc('questions/graphics-catalog-question'), {
-    lessonId: 'graphics-catalog', zone: 'lesson', lessonTopic: 'Khoa học',
-    prompt: 'Nên làm gì để bảo vệ hồ?', options: ['Nhặt rác', 'Xả dầu', 'Vứt chai', 'Đốt túi'], correctIndex: 0,
+    artType: 'bio', isActive: false, order: 50,
   });
   await seed.commit();
   const vite = await createServer({ server: { host: '127.0.0.1', port: 0 } });
@@ -122,25 +121,44 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       await inspectMap.locator('img').evaluate((image) => (image as HTMLImageElement).decode());
       await screenshot(desktop, 'moi-truong-2-5d.png');
       const desktopFrames = output ? await readFrames(desktop) : null;
-      await desktop.getByRole('button', { name: 'Khu tiếp theo' }).click();
+      assert.equal(await desktop.getByRole('button', { name: 'Khu tiếp theo' }).count(), 0);
       assert.equal(await flock.evaluate((element) => getComputedStyle(element).animationPlayState), 'running');
       await park.waitFor({ state: 'visible' });
-      await desktop.locator('[data-lesson-site="graphics-catalog"]').click();
+      assert.equal(await inspectMap.getAttribute('aria-label'), 'BẢNG NHÂN, CHIA 6 · Mở bài học');
+      await desktop.locator('[data-lesson-site="zone-lesson-5"]').click();
+      await desktop.getByRole('heading', { name: 'Một phần mấy' }).waitFor();
+      await desktop.getByRole('combobox').selectOption('math-bank-v1-zone-lesson-5-1');
       await desktop.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
-      await desktop.getByText('Nên làm gì để bảo vệ hồ?', { exact: true }).waitFor();
+      await desktop.getByText('Điền số thích hợp vào chỗ trống', { exact: true }).waitFor();
+      await desktop.getByRole('img', { name: 'Hình minh họa câu 1' }).evaluate((img) => (img as HTMLImageElement).decode());
+      await desktop.getByRole('link', { name: /Phóng to ảnh/ }).waitFor();
       await desktop.getByRole('progressbar', { name: 'Tiến độ bài làm' }).waitFor();
-      await screenshot(desktop, 'quiz-2-5d-desktop.png');
-      await desktop.getByRole('button', { name: 'Bỏ qua', exact: true }).click();
+      await screenshot(desktop, 'cau-hoi-mot-phan-may.png');
+      for (let i = 0; i < 10; i++) await desktop.getByRole('button', { name: 'Bỏ qua', exact: true }).click();
       await desktop.getByRole('button', { name: 'Nộp bài', exact: true }).click();
       await desktop.getByRole('heading', { name: /Đã nộp bài/ }).waitFor();
       await desktop.getByRole('button', { name: 'Về bản đồ đảo' }).click();
       await desktop.getByRole('button', { name: 'Lịch sử làm bài' }).click();
       const history = desktop.getByRole('dialog', { name: 'Lịch sử làm bài' });
-      await history.getByText('Khảo sát hồ nước', { exact: true }).waitFor();
+      await history.getByRole('button', { name: 'Một phần mấy' }).click();
+      await history.getByRole('img', { name: 'Hình minh họa câu 1', exact: true }).waitFor();
       await desktop.getByRole('button', { name: 'Đóng lịch sử' }).click();
-      await desktop.getByRole('button', { name: 'Khu trước' }).click();
-
-      for (const [id, title] of [['zone-lesson-1', /Phân số/], ['zone-lesson-3', /Điện học/], ['zone-lesson-7', /La bàn/]] as const) {
+      await desktop.locator('[data-lesson-site="zone-lesson-6"]').click();
+      await desktop.getByRole('heading', { name: 'Tìm thành phần trong phép nhân, phép chia' }).waitFor();
+      await desktop.getByRole('combobox').selectOption('math-bank-v1-zone-lesson-6-3');
+      await desktop.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
+      for (let i = 0; i < 5; i++) await desktop.getByRole('button', { name: 'Bỏ qua', exact: true }).click();
+      const table = desktop.getByRole('table', { name: 'Bảng dữ liệu câu hỏi' });
+      await table.waitFor();
+      assert.equal(await table.getByRole('row').count(), 3);
+      assert.equal(await table.getByRole('cell').count(), 12);
+      await desktop.getByRole('button', { name: 'C. 6, 8, 72', exact: true }).waitFor();
+      await screenshot(desktop, 'cau-hoi-bang-so.png');
+      for (let i = 5; i < 10; i++) await desktop.getByRole('button', { name: 'Bỏ qua', exact: true }).click();
+      await desktop.getByRole('button', { name: 'Nộp bài', exact: true }).click();
+      await desktop.getByRole('button', { name: 'Về bản đồ đảo' }).click();
+      for (const [id, title] of [['zone-lesson-1', /Bảng nhân, chia 6/], ['zone-lesson-2', /Bảng nhân, chia 7/],
+        ['zone-lesson-3', /Bảng nhân, chia 8/], ['zone-lesson-4', /Bảng nhân, chia 9/], ['zone-lesson-7', /Ôn tập tổng hợp/]] as const) {
         await desktop.locator(`[data-lesson-site="${id}"]`).click();
         await desktop.getByRole('heading', { name: title }).waitFor();
         await desktop.getByRole('button', { name: 'Đóng bài làm' }).click();
@@ -183,7 +201,7 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       assert.equal((await city.get()).get('inventory.broom'), 2);
       await market.getByRole('button', { name: 'Đóng', exact: true }).click();
 
-      const pile = desktop.getByRole('button', { name: /Dọn rác cấp 3 tại BÀI 2/ });
+      const pile = desktop.getByRole('button', { name: /Dọn rác cấp 3 tại BẢNG NHÂN, CHIA 7/ });
       await pile.click();
       assert.equal(await market.getByLabel('Khu vực sử dụng').inputValue(), 'zone-lesson-2');
       assert(await market.getByRole('article').filter({ hasText: 'Chổi quét rác' }).getByRole('button', { name: 'Dọn rác' }).isDisabled());
@@ -284,8 +302,18 @@ test('2.5D uses the saved lesson, quiz, city and board state with a classic roll
       await screenshot(mobile, 'board-game-2-5d-mobile.png');
       assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
       await mobile.goto(new URL('?graphics=classic', base).href);
-      await mobile.getByRole('button', { name: /BÀI 6: KHO LƯƠNG/ }).waitFor();
+      await mobile.getByRole('button', { name: /TÌM THÀNH PHẦN/ }).waitFor();
       assert.equal(await mobile.locator('.edu25d-camera').count(), 0);
+      const staff = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      await staff.goto(base);
+      await staff.getByRole('button', { name: 'Chuyển sang trang đăng nhập Giáo viên' }).click();
+      await staff.getByLabel(/Tên tài khoản/).fill(teacherName);
+      await staff.getByLabel('Mật khẩu', { exact: true }).fill(password);
+      await staff.getByRole('button', { name: 'Đăng nhập trang Giáo viên' }).click();
+      await staff.getByRole('button', { name: /Ngân hàng câu hỏi \(160\)/ }).click();
+      await staff.getByLabel('Chương trình câu hỏi').selectOption('review');
+      await staff.getByRole('img', { name: 'Hình minh họa câu 5' }).waitFor();
+      assert.equal(await staff.getByRole('button', { name: 'Chỉnh sửa câu hỏi' }).count(), 3);
       if (output) writeFileSync(join(output, 'phases-2-6-metrics.json'), JSON.stringify({
         chromium: browser.version(), desktopMap: desktopFrames, desktopBoard: boardFrames, mobileMapReducedMotion: mobileFrames,
       }, null, 2));

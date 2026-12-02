@@ -1,7 +1,7 @@
 import type { Question, QuizAnswerDetail } from '../src/types/game.js';
 import type { HintOffer, HintPolicy, QuizDecision } from '../src/types/timedQuiz.js';
 
-export type SessionQuestion = Pick<Question, 'id' | 'prompt' | 'options' | 'correctIndex' | 'explanation' | 'hintLevel1' | 'hintLevel2'>;
+export type SessionQuestion = Pick<Question, 'id' | 'prompt' | 'options' | 'correctIndex' | 'explanation' | 'hintLevel1' | 'hintLevel2' | 'blocks'>;
 
 export class RequestError extends Error {
   constructor(public status: number, message: string) {
@@ -17,21 +17,27 @@ export function documentId(value: unknown): string {
 }
 
 export function readQuestion(id: string, value: Partial<Question>): SessionQuestion | null {
-  if (typeof value.prompt !== 'string' || !value.prompt.trim() || value.prompt.length > 6000 ||
-    !Array.isArray(value.options) || value.options.length !== 4 ||
+  if (value.active === false || value.status === 'needsReview' || value.status === 'inactive' ||
+    typeof value.prompt !== 'string' || !value.prompt.trim() || value.prompt.length > 6000 ||
+    !Array.isArray(value.options) || ![3, 4].includes(value.options.length) ||
     value.options.some((option) => typeof option !== 'string' || !option.trim() || option.length > 3000) ||
     !Number.isInteger(value.correctIndex) || value.correctIndex! < 0 || value.correctIndex! >= value.options.length) {
     return null;
   }
-  const hintLevel1 = validHint(value.hintLevel1, value.options);
-  const hintLevel2 = validHint(value.hintLevel2, value.options);
+  const hintLevel1 = value.sourceSha256 ? sourceHint(value.hintLevel1) : validHint(value.hintLevel1, value.options);
+  const hintLevel2 = value.sourceSha256 ? sourceHint(value.hintLevel2) : validHint(value.hintLevel2, value.options);
   return {
     id, prompt: value.prompt, options: value.options, correctIndex: value.correctIndex!,
+    ...(Array.isArray(value.blocks) ? { blocks: value.blocks } : {}),
     ...(typeof value.explanation === 'string' && value.explanation.length <= 6000
       ? { explanation: value.explanation } : {}),
     ...(hintLevel1 ? { hintLevel1 } : {}),
     ...(hintLevel2 ? { hintLevel2 } : {}),
   };
+}
+
+function sourceHint(raw: unknown) {
+  return typeof raw === 'string' && raw.length <= 600 ? raw.trim() : undefined;
 }
 
 export function validHint(raw: unknown, options: string[]) {
@@ -133,6 +139,7 @@ export function gradeQuiz(questions: SessionQuestion[], decisions: (QuizDecision
     const finalAnswerCorrect = decision?.status === 'answered' && (decision.finalAnswerCorrect ?? decision.firstAnswerCorrect) === true;
     return {
       questionId: question.id, prompt: question.prompt, options: question.options,
+      ...(question.blocks ? { blocks: question.blocks } : {}),
       correctIndex: question.correctIndex,
       ...(question.explanation ? { explanation: question.explanation } : {}),
       selectedIndex: decision?.status === 'answered' ? finalSelectedIndex : null,

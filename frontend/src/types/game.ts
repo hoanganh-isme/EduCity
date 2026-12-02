@@ -1,5 +1,6 @@
 import type { BuildingJob } from './cityWorld.js';
 import type { BoardChallenge } from './board.js';
+import type { QuestionBlock } from './mathBank.js';
 
 export type UserRole = 'student' | 'teacher' | 'admin';
 
@@ -97,6 +98,11 @@ export interface Question {
   prompt: string;
   options: string[];
   correctIndex: number;
+  curriculumVersion?: string;
+  status?: 'active' | 'needsReview' | 'inactive';
+  active?: boolean;
+  blocks?: QuestionBlock[];
+  sourceSha256?: string;
   explanation?: string;
   lessonId?: string;
   hintLevel1?: string;
@@ -114,6 +120,10 @@ export interface CreateQuestionInput {
   prompt: string;
   options: string[];
   correctIndex: number;
+  status?: Question['status'];
+  curriculumVersion?: string;
+  blocks?: QuestionBlock[];
+  sourceSha256?: string;
   explanation?: string;
   hintLevel1?: string;
   hintLevel2?: string;
@@ -149,6 +159,7 @@ export interface QuizAnswerDetail {
   questionId: string;
   prompt: string;
   options: string[];
+  blocks?: QuestionBlock[];
   selectedIndex: number | null;
   correctIndex: number;
   isCorrect: boolean;
@@ -167,6 +178,7 @@ export interface QuizAnswerDetail {
 
 /** Lịch sử 1 lượt làm bài của học sinh để giáo viên thống kê và kiểm tra */
 export interface QuizAttempt {
+  curriculumVersion?: string;
   /** Optional lesson reference when the attempt belongs to a specific lesson */
   lessonId?: string;
   /** IDs of questions presented in this attempt, if recorded. */
