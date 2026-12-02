@@ -1,7 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { GAME_RULES, ISLAND_ZONES, type IslandZoneMeta } from '../src/constants/gameConfig.js';
-import { SAMPLE_QUESTIONS } from '../src/constants/sampleQuestions.js';
+import { MATH_CURRICULUM, MATH_REVIEW_LESSON, MATH_SOURCE_LESSONS } from '../src/types/mathBank.js';
 import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome.js';
 import type { Question, QuizAttempt, StudentProfile } from '../src/types/game.js';
 import {
@@ -11,7 +11,6 @@ import {
 } from '../src/types/timedQuiz.js';
 import { currentWrongIndex, documentId, getHintOffer, gradeQuiz, grantHint, nextUnanswered, quizResumeIndex,
   readQuestion, RequestError, setQuizDecision, type SessionQuestion } from './quizRules.js';
-import { builtinHints } from './builtinHints.js';
 import { HINT_PATH, readHintPolicy } from './hintSettings.js';
 import { isDefaultLesson, loadLessonCatalog, readCatalogLesson } from './lessonCatalog.js';
 
@@ -22,6 +21,7 @@ interface QuizSession {
   lesson?: Pick<IslandZoneMeta, 'title' | 'zone' | 'topic'>;
   examId?: string;
   questionSource?: 'firebase' | 'builtin';
+  curriculumVersion?: string;
   hintPolicy?: HintPolicy;
   startedAt: number;
   deadlineAt: number;
@@ -35,6 +35,7 @@ interface ExamDoc {
   title: string;
   isActive?: boolean;
   questionIds?: unknown;
+  curriculumVersion?: string;
 }
 
 export interface Actor {
@@ -72,7 +73,7 @@ function quizView(attemptId: string, session: QuizSession, now: number): ActiveQ
   return {
     status: 'started', attemptId, lessonId: session.lessonId, title: sessionLesson(session).title,
     startedAt: session.startedAt, deadlineAt: session.deadlineAt, serverNow: now,
-    questions: session.questions.map(({ id, prompt, options }) => ({ id, prompt, options })),
+    questions: session.questions.map(({ id, prompt, options, blocks }) => ({ id, prompt, options, ...(blocks ? { blocks } : {}) })),
     decisions: session.decisions,
     resumeIndex: quizResumeIndex(session.decisions),
     hintOffers: session.questions.map((question, i) => getHintOffer(question, session.decisions[i], session.decisions,
@@ -108,11 +109,13 @@ async function finalize(
     durationSeconds, completionReason, status: 'completed', schemaVersion: 3,
     questionSource: session.questionSource ?? 'firebase',
     completedQuestionIds: session.questions.map(({ id: questionId }) => questionId),
+    ...(session.curriculumVersion ? { curriculumVersion: session.curriculumVersion } : {}),
     totalQuestions: outcome.totalQuestions, correctCount: outcome.correctCount,
     coinsEarned: outcome.coinsEarned, scoreEarned: outcome.scoreEarned, diceTurnsEarned: outcome.diceTurnsEarned,
   };
   tx.create(db.doc(`quiz_attempts/${id}`), attempt);
-  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId, now), updatedAt: Math.max(now, (student.updatedAt ?? 0) + 1) });
+  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId, now, session.curriculumVersion),
+    updatedAt: Math.max(now, (student.updatedAt ?? 0) + 1) });
   tx.update(db.doc(sessionPath(id)), { status: 'completed', completedAt, durationSeconds, result });
   if (pointer.get('sessionId') === id) tx.update(pointer.ref, { deadlineAt: FieldValue.delete() });
   return result;
@@ -129,65 +132,53 @@ function sampleQuestions(questions: SessionQuestion[], recent: ReadonlySet<strin
 
 async function selectQuestions(db: Firestore, tx: Transaction, zone: IslandZoneMeta, examId?: string, recent = new Set<string>()) {
   const lessonId = zone.id;
+  const math = isDefaultLesson(lessonId);
+  const linkedToLesson = (data: Partial<Question>) => {
+    const linked = data.lessonId ?? data.zoneId;
+    if (!math) return linked === lessonId;
+    return data.curriculumVersion === MATH_CURRICULUM && (lessonId === MATH_REVIEW_LESSON
+      ? MATH_SOURCE_LESSONS.some((id) => id === linked) : linked === lessonId);
+  };
   if (examId) {
     const exam = (await tx.get(db.doc(`exams/${examId}`))).data() as ExamDoc | undefined;
-    if (!exam?.isActive || exam.lessonId !== lessonId || !Array.isArray(exam.questionIds) ||
+    if (!exam?.isActive || exam.lessonId !== lessonId || (math && exam.curriculumVersion !== MATH_CURRICULUM) ||
+      !Array.isArray(exam.questionIds) ||
       exam.questionIds.length < 1 || exam.questionIds.length > 30 ||
       new Set(exam.questionIds).size !== exam.questionIds.length) {
       throw new RequestError(422, 'Đề thi chưa được cấu hình hợp lệ.');
     }
     const docs = await tx.getAll(...exam.questionIds.map((id) => db.doc(`questions/${documentId(id)}`)));
     const questions = docs.map((doc) => {
-      const data = doc.data();
-      return data?.lessonId === lessonId ? readQuestion(doc.id, data) : null;
+      const data = doc.data() as Partial<Question> | undefined;
+      return data && linkedToLesson(data) ? readQuestion(doc.id, data) : null;
     });
     if (questions.some((item) => !item)) throw new RequestError(422, 'Đề thi chứa câu hỏi không hợp lệ.');
     return { questions: questions as SessionQuestion[], source: 'firebase' as const };
   }
 
   const bank = db.collection('questions');
-  let query: FirebaseFirestore.Query = bank.where('zone', '==', zone.zone);
-  if (zone.zone === 'lesson' && zone.topic) query = query.where('lessonTopic', '==', zone.topic);
-  const [linked, pinned] = await Promise.all([
-    tx.get(bank.where('lessonId', '==', lessonId).limit(100)),
-    tx.get(bank.where('zoneId', '==', lessonId).limit(100)),
+  const currentPool = lessonId === MATH_REVIEW_LESSON ? bank.where('curriculumVersion', '==', MATH_CURRICULUM)
+    : bank.where('lessonId', '==', lessonId).where('curriculumVersion', '==', MATH_CURRICULUM);
+  const snapshots = math ? [await tx.get(currentPool)] : await Promise.all([
+    tx.get(bank.where('lessonId', '==', lessonId).limit(100)), tx.get(bank.where('zoneId', '==', lessonId).limit(100)),
   ]);
   const pool = new Map<string, SessionQuestion>();
-  let hasData = false;
-  function collect(docs: FirebaseFirestore.QueryDocumentSnapshot[]) {
-    for (const doc of docs) {
-      const data = doc.data() as Partial<Question> & { lessonId?: string };
-      if (data.lessonId ? data.lessonId !== lessonId : data.zoneId && data.zoneId !== lessonId) continue;
-      hasData = true;
+  for (const snapshot of snapshots) {
+    for (const doc of snapshot.docs) {
+      const data = doc.data() as Partial<Question>;
+      if (!linkedToLesson(data)) continue;
       const question = readQuestion(doc.id, data);
       if (question) pool.set(doc.id, question);
     }
   }
-  collect(linked.docs);
-  collect(pinned.docs);
-  if (!isDefaultLesson(lessonId)) {
-    return { questions: sampleQuestions([...pool.values()], recent), source: 'firebase' as const };
-  }
-  let page = await tx.get(query.limit(100));
-  collect(page.docs);
-  while (!hasData && page.size === 100) {
-    page = await tx.get(query.startAfter(page.docs[page.size - 1]).limit(100));
-    collect(page.docs);
-  }
-  const questions = hasData ? [...pool.values()] : SAMPLE_QUESTIONS.flatMap((question) => {
-    if (question.zone !== zone.zone || (zone.zone === 'lesson' && question.lessonTopic !== zone.topic)) return [];
-    const [hintLevel1, hintLevel2] = builtinHints[question.id] ?? [];
-    const result = readQuestion(question.id, { ...question, hintLevel1, hintLevel2 });
-    return result ? [result] : [];
-  });
-  return { questions: sampleQuestions(questions, recent),
-    source: hasData ? 'firebase' as const : 'builtin' as const };
+  return { questions: sampleQuestions([...pool.values()], recent), source: 'firebase' as const };
 }
 
 export async function previewQuizQuestions(db: Firestore, rawLessonId: unknown) {
   const lessonId = documentId(rawLessonId);
   return db.runTransaction(async (tx) => {
-    const lesson = readCatalogLesson(lessonId, (await tx.get(db.doc(`lessons/${lessonId}`))).data(), true);
+    const lesson = ISLAND_ZONES.find(({ id }) => id === lessonId)
+      ?? readCatalogLesson(lessonId, (await tx.get(db.doc(`lessons/${lessonId}`))).data(), true);
     const { questions, source } = await selectQuestions(db, tx, lesson);
     return { questions, source, hintPolicy: readHintPolicy((await tx.get(db.doc(HINT_PATH))).data()) };
   });
@@ -219,7 +210,8 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
     }
     const timing = readTiming((await tx.get(db.doc(settingsPath))).data());
     const hintPolicy = readHintPolicy((await tx.get(db.doc(HINT_PATH))).data());
-    const lesson = readCatalogLesson(lessonId, (await tx.get(db.doc(`lessons/${lessonId}`))).data());
+    const stableLesson = ISLAND_ZONES.find(({ id: zoneId }) => zoneId === lessonId);
+    const lesson = stableLesson ?? readCatalogLesson(lessonId, (await tx.get(db.doc(`lessons/${lessonId}`))).data());
     const previousId = pointer.get('sessionId') as string | undefined;
     const previous = !examId && previousId && previousId !== id
       ? (await tx.get(db.doc(sessionPath(previousId)))).data() as QuizSession | undefined : undefined;
@@ -235,6 +227,7 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
       status: 'started', uid, lessonId, ...(examId ? { examId } : {}), startedAt, deadlineAt, questions,
       lesson: { title: lesson.title, zone: lesson.zone, ...(lesson.topic ? { topic: lesson.topic } : {}) },
       questionSource: source, hintPolicy,
+      ...(stableLesson ? { curriculumVersion: MATH_CURRICULUM } : {}),
       decisions: questions.map(() => null),
     };
     tx.create(db.doc(sessionPath(id)), session);
@@ -312,10 +305,13 @@ export async function finalizeExpiredQuizzes(db: Firestore) {
 
 export async function quizSettings(db: Firestore, actor: Actor): Promise<QuizSettingsView> {
   if (actor.role === 'student') throw new RequestError(403, 'Bạn không có quyền cấu hình thời gian.');
-  const [config, exams, lessons] = await Promise.all([
-    db.doc(settingsPath).get(), db.collection('exams').limit(200).get(), loadLessonCatalog(db, actor),
+  const [config, exams, legacyLessons] = await Promise.all([
+    db.doc(settingsPath).get(), db.collection('exams').where('curriculumVersion', '==', MATH_CURRICULUM).get(), loadLessonCatalog(db, actor),
   ]);
-  const editableLessonIds = lessons.filter(({ editable }) => editable).map(({ id }) => id);
+  const editableLessonIds = [...new Set([
+    ...ISLAND_ZONES.filter(({ id }) => actor.role === 'admin' || actor.managedLessonIds.includes(id)).map(({ id }) => id),
+    ...legacyLessons.filter(({ editable }) => editable).map(({ id }) => id),
+  ])];
   return {
     timing: readTiming(config.data()),
     canEditDefault: actor.role === 'admin',
@@ -330,12 +326,27 @@ export async function quizSettings(db: Firestore, actor: Actor): Promise<QuizSet
 
 export async function listQuizExams(db: Firestore, rawLessonId: unknown) {
   const lessonId = documentId(rawLessonId);
-  readCatalogLesson(lessonId, (await db.doc(`lessons/${lessonId}`).get()).data());
-  const snapshot = await db.collection('exams').where('lessonId', '==', lessonId).limit(200).get();
+  const math = isDefaultLesson(lessonId);
+  if (!math) readCatalogLesson(lessonId, (await db.doc(`lessons/${lessonId}`).get()).data());
+  const currentExams = db.collection('exams').where('lessonId', '==', lessonId);
+  const currentQuestions = db.collection('questions').where('curriculumVersion', '==', MATH_CURRICULUM);
+  const [snapshot, bank] = await Promise.all([
+    (math ? currentExams.where('curriculumVersion', '==', MATH_CURRICULUM) : currentExams).get(),
+    math ? (lessonId === MATH_REVIEW_LESSON ? currentQuestions : currentQuestions.where('lessonId', '==', lessonId)).get() : null,
+  ]);
+  const available = new Set(bank?.docs.filter((doc) => {
+    const question = doc.data() as Partial<Question>;
+    const linked = question.lessonId ?? question.zoneId;
+    return (linked === lessonId || (lessonId === MATH_REVIEW_LESSON && MATH_SOURCE_LESSONS.some((id) => id === linked)))
+      && readQuestion(doc.id, question);
+  }).map(({ id }) => id));
   return snapshot.docs.flatMap((doc) => {
     const exam = doc.data() as ExamDoc;
-    return exam.isActive && typeof exam.title === 'string' ? [{ id: doc.id, title: exam.title }] : [];
-  });
+    const eligible = !math || Array.isArray(exam.questionIds) && exam.questionIds.length > 0 &&
+      exam.questionIds.every((id) => available.has(id));
+    return exam.isActive && exam.lessonId === lessonId && eligible && typeof exam.title === 'string'
+      ? [{ id: doc.id, title: exam.title }] : [];
+  }).sort((a, b) => a.title.localeCompare(b.title, 'vi', { numeric: true }));
 }
 
 export async function saveQuizSetting(db: Firestore, actor: Actor, input: Record<string, unknown>) {

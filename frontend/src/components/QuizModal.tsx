@@ -9,6 +9,7 @@ import { defaultHintPolicy, getQuizSeconds, secondsUntilDeadline, type ActiveQui
 import { playCelebrationSound, playCorrectSound, playWrongSound } from '../utils/soundEffects';
 import { lessonSprite, Sprite } from '../game/sprites';
 import { useDialogFocus } from '../game/useDialogFocus';
+import { QuestionContent } from './QuestionContent';
 import { RewardBurst } from '../game/RewardBurst';
 
 interface QuizModalProps {
@@ -132,7 +133,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
       return {
         status: 'started', attemptId: id, title: zoneMeta.title, lessonId: zoneMeta.id,
         startedAt, serverNow: startedAt, deadlineAt: startedAt + getQuizSeconds(timing, zoneMeta.id) * 1000,
-        questions: questions.map(({ id: questionId, prompt, options }) => ({ id: questionId, prompt, options })),
+        questions: questions.map(({ id: questionId, prompt, options, blocks }) => ({ id: questionId, prompt, options, blocks })),
         decisions: questions.map(() => null), questionSource: source,
       };
     });
@@ -296,7 +297,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
             {quiz.answers.map((item, i) => (
               <details key={item.questionId} className="rounded-xl border border-slate-200 p-3 text-sm">
                 <summary className="cursor-pointer font-bold">Câu {i + 1} · {item.status === 'skipped' ? 'Đã bỏ qua' : item.status === 'unanswered' ? 'Chưa trả lời' : item.isCorrect ? 'Đúng' : 'Sai'}</summary>
-                <p className="mt-2">{item.prompt}</p>
+                <div className="mt-2"><QuestionContent prompt={item.prompt} blocks={item.blocks} /></div>
                 {item.firstSelectedIndex != null && <p>Lần đầu: {item.options[item.firstSelectedIndex]}</p>}
                 {item.finalSelectedIndex != null && item.finalSelectedIndex !== item.firstSelectedIndex &&
                   <p>Lựa chọn cuối: {item.options[item.finalSelectedIndex]}</p>}
@@ -317,7 +318,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
         ) : (
           <div className="space-y-3">
             <p className="text-xs font-bold text-slate-500">Câu {index + 1} / {quiz.questions.length}</p>
-            <p className="edu25d-question-prompt font-extrabold text-slate-900">{question.prompt}</p>
+            <div className="edu25d-question-prompt font-extrabold text-slate-900"><QuestionContent prompt={question.prompt} blocks={question.blocks} /></div>
             {question.options.map((option, i) => (
               <button key={i} type="button" aria-pressed={(canAnswer ? selected : decision?.finalSelectedIndex ?? decision?.firstSelectedIndex) === i}
                 onClick={() => setSelected(i)} disabled={!canAnswer || pending}
@@ -327,7 +328,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
             ))}
             {decision && !canAnswer && <p role="status" className={`edu25d-feedback ${correctNow ? 'is-correct' : 'is-wrong'} text-sm font-semibold`}>{correctNow ? 'Đúng rồi!' : 'Chưa đúng. Bạn có thể bỏ qua câu này.'}</p>}
             {decision?.hint && <p role="status" className="edu25d-hint rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950">
-              {modern && <Lightbulb size={18} aria-hidden="true" />} Gợi ý: {decision.hint}</p>}
+              {modern && <Lightbulb size={18} aria-hidden="true" />} <span className="whitespace-pre-wrap">Gợi ý: {decision.hint}</span></p>}
             {hintOffer && (hintOffer.free || hintOffer.paid) && (
               <div className="flex flex-wrap gap-2">
                 {hintOffer.free && <button type="button" className={secondary} disabled={pending} onClick={() => useHint(1)}>Gợi ý miễn phí</button>}

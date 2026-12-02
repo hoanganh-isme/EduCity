@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { firebaseAdmin } from '../server/firebaseAdmin';
+import { MATH_CURRICULUM } from '../src/types/mathBank';
 import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
 
 test('mobile account and gameplay flows work with Firebase Auth and Firestore', { timeout: 100_000 }, async () => {
@@ -37,7 +38,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
   });
   for (const id of ['browser-first', 'browser-second']) {
     seed.set(db.doc(`questions/${id}`), {
-      zoneId: zone, zone: 'lesson', lessonTopic: 'Môi trường', difficulty: 'easy',
+      zoneId: zone, lessonId: zone, zone: 'lesson', lessonTopic: 'Toán học', difficulty: 'easy', curriculumVersion: MATH_CURRICULUM,
       prompt: `Câu hỏi giả lập ${id}`, options: ['Đúng', 'Sai', 'Phương án C', 'Phương án D'],
       correctIndex: 0, explanation: 'Lời giải giả lập.', hintLevel1: 'Hãy đọc lại các điều kiện.',
     });
@@ -55,7 +56,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       await page.getByLabel(/Tên tài khoản/).fill(username);
       await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
       await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-      await page.getByRole('button', { name: /BÀI 6: KHO LƯƠNG/ }).click();
+      await page.getByRole('button', { name: /TÌM THÀNH PHẦN/ }).click();
       await page.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
       await page.getByRole('timer').waitFor();
       const pointer = db.doc(`quiz_active/${uid}`);
@@ -75,7 +76,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       await page.getByRole('heading', { name: /Đã nộp bài · 0\/2/ }).waitFor();
       assert.equal(await page.getByText(/Câu [12] · Đã bỏ qua/).count(), 2);
       await page.getByRole('button', { name: 'Về bản đồ đảo' }).click();
-      await page.getByRole('button', { name: /BÀI 6: KHO LƯƠNG/ }).click();
+      await page.getByRole('button', { name: /TÌM THÀNH PHẦN/ }).click();
       await page.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
       await page.getByRole('button', { name: 'B. Sai' }).click();
       await page.getByRole('button', { name: 'Xác nhận đáp án' }).click();
@@ -91,7 +92,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       await page.getByRole('heading', { name: /Đã nộp bài · 1\/2/ }).waitFor();
       await page.getByRole('button', { name: 'Về bản đồ đảo' }).click();
       await db.doc('game_settings/quiz_timing').update({ defaultSeconds: 10 });
-      await page.getByRole('button', { name: /BÀI 6: KHO LƯƠNG/ }).click();
+      await page.getByRole('button', { name: /TÌM THÀNH PHẦN/ }).click();
       await page.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();
       await page.getByRole('timer').waitFor();
       const active = (await pointer.get()).get('sessionId');

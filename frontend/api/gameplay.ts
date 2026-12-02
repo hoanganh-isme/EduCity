@@ -7,10 +7,10 @@ import { questionAnalytics } from '../server/questionAnalytics.js';
 import { leaderboard, visitCity } from '../server/leaderboard.js';
 import { CONSTRUCTION_PATH, ENVIRONMENT_PATH, SHOP_PATH, readConstruction, readEnvironment, readShop, saveConstruction, saveEnvironment, saveShopItem } from '../server/citySettings.js';
 import { firebaseAdmin, FirebaseAdminConfigurationError } from '../server/firebaseAdmin.js';
-import { RequestError } from '../server/quizRules.js';
+import { documentId, RequestError } from '../server/quizRules.js';
 import { accessQuiz, finalizeExpiredQuizzes, listQuizExams, previewQuizQuestions, quizSettings, saveQuizSetting, startQuiz, type Actor } from '../server/timedQuiz.js';
 import { loadLessonCatalog, saveCatalogLesson } from '../server/lessonCatalog.js';
-import type { StudentQuizHistory } from '../src/types/lessonCatalog.js';
+import type { StudentQuizHistory, StudentQuizHistoryDetail } from '../src/types/lessonCatalog.js';
 
 async function bodyFrom(req: IncomingMessage & { body?: unknown }): Promise<Record<string, unknown>> {
   if (Number(req.headers['content-length']) > 8192) throw new RequestError(413, 'Yêu cầu quá lớn.');
@@ -113,6 +113,11 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
           .select('zoneTitle', 'completedAt', 'correctCount', 'totalQuestions', 'coinsEarned', 'questionSource').get();
         const rows = snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id }) as StudentQuizHistory);
         return send(res, 200, rows);
+      }
+      case 'quiz-history-detail': {
+        const record = (await db.doc(`quiz_attempts/${documentId(input.attemptId)}`).get()).data();
+        if (record?.studentId !== actor.uid) throw new RequestError(404, 'Không tìm thấy lượt làm.');
+        return send(res, 200, { zoneTitle: record.zoneTitle ?? 'Bài học EduCity', answers: record.answers ?? [] } satisfies StudentQuizHistoryDetail);
       }
       case 'exams': return send(res, 200, await listQuizExams(db, input.lessonId));
       case 'start': return send(res, 200, await startQuiz(db, actor.uid, input));

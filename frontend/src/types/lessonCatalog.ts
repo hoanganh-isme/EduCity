@@ -10,3 +10,4 @@ export interface CatalogLesson extends IslandZoneMeta {
 export const lessonTopics = ['Toán học', 'Khoa học', 'Môi trường', 'Tổng hợp'] as const;
 
 export type StudentQuizHistory = Pick<QuizAttempt, 'id' | 'zoneTitle' | 'completedAt' | 'correctCount' | 'totalQuestions' | 'coinsEarned' | 'questionSource'>;
+export type StudentQuizHistoryDetail = Pick<QuizAttempt, 'zoneTitle' | 'answers'>;

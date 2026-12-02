@@ -21,6 +21,7 @@ export async function questionAnalytics(db: Firestore, input: Record<string, unk
     from: datePart(input.from), until: datePart(input.until),
     className: filterText(input.className), studentId: filterText(input.studentId),
     lessonId: filterText(input.lessonId), examId: filterText(input.examId),
+    curriculumVersion: filterText(input.curriculumVersion),
   };
   if (filter.from >= filter.until) throw new RequestError(400, 'Ngày bắt đầu phải trước ngày kết thúc.');
   const raw = input.cursor as Partial<ReportCursor> | undefined;

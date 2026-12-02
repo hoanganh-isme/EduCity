@@ -14,7 +14,8 @@ import { auth } from './lib/firebase';
 import { heartPatch, nextHeartResetAt } from './services/cityActions';
 import { answerBoard, rollBoard } from './services/boardPlay';
 import { defaultBoardTiles, type BoardRoll, type BoardSettings, type ChallengeSetting } from './types/board';
-import { boardApi, communityApi, environmentApi, lessonCatalogApi, runCityAction, timedQuizApi } from './services/gameplayApi';
+import { boardApi, communityApi, environmentApi, runCityAction, timedQuizApi } from './services/gameplayApi';
+import { MATH_CURRICULUM, mathCompletions } from './types/mathBank';
 import { accelerateConstruction, orderConstruction, settleConstruction } from './services/construction';
 import { defaultConstruction, type Currency } from './types/cityWorld';
 import { defaultEnvironment, defaultShop, visibleLitter } from './types/environment';
@@ -70,7 +71,7 @@ export default function App() {
   const [previewBoard, setPreviewBoard] = useState<BoardSettings | null>(null);
   const [previewChallenge, setPreviewChallenge] = useState<ChallengeSetting | null>(null);
   const [shopView, setShopView] = useState<{ tab: 'shop' | 'bag'; zoneId?: string } | null>(null);
-  const [lessons, setLessons] = useState<IslandZoneMeta[]>(ISLAND_ZONES);
+  const lessons = ISLAND_ZONES;
   const [showQuizHistory, setShowQuizHistory] = useState(false);
   const [pageHidden, setPageHidden] = useState(document.hidden);
   const [cityClockOffset, setCityClockOffset] = useState(0);
@@ -186,7 +187,6 @@ export default function App() {
       setResumedQuiz(null);
       setShowDiceModal(false);
       setShopView(null);
-      setLessons(ISLAND_ZONES);
       setShowQuizHistory(false);
       setShowLeaderboardModal(false);
       setVisitingTarget(null);
@@ -210,18 +210,15 @@ export default function App() {
       if (!active) return;
       setStudent(profile);
 
-      const [city, resumed, catalog] = await Promise.allSettled([refreshCity(), timedQuizApi.resume(), lessonCatalogApi.load()]);
+      const [city, resumed] = await Promise.allSettled([refreshCity(), timedQuizApi.resume()]);
       if (!active) return;
-      const available = catalog.status === 'fulfilled' ? catalog.value : ISLAND_ZONES;
-      setLessons(available);
       if (city.status === 'rejected' || resumed.status === 'rejected') {
         const error = city.status === 'rejected' ? city.reason : resumed.status === 'rejected' ? resumed.reason : null;
         setGameplayError(error instanceof Error ? error.message : 'Không thể kết nối tới máy chủ EduCity.');
       }
-      if (catalog.status === 'rejected') setGameplayError('Chưa tải được danh mục bài học. Hãy thử lại.');
       if (resumed.status === 'fulfilled' && resumed.value) {
         const quiz = resumed.value;
-        const zone = available.find(({ id }) => id === quiz.lessonId) ?? {
+        const zone = ISLAND_ZONES.find(({ id }) => id === quiz.lessonId) ?? {
           ...ISLAND_ZONES[0], id: quiz.lessonId, title: quiz.title, shortLabel: quiz.title, badge: 'Bài học',
         };
         setResumedQuiz(quiz);
@@ -264,7 +261,6 @@ export default function App() {
     demo.diamonds = 7;
     demo.diceTurns = 3;
     setPreviewStudent(demo);
-    void lessonCatalogApi.load().then((entries) => setLessons(entries.filter(({ active }) => active))).catch(console.error);
     setPreviewChallenge(null);
     void boardApi.settings().then(setPreviewBoard).catch(console.error);
     setIsTeacherPreview(true);
@@ -296,7 +292,7 @@ export default function App() {
 
   const handleQuizFinished = useCallback((outcome: QuizOutcome, lessonId: string) => {
     if (isTeacherPreview) {
-      setPreviewStudent((prev) => prev ? { ...prev, ...quizStudentPatch(prev, outcome, lessonId, Date.now()) } : prev);
+      setPreviewStudent((prev) => prev ? { ...prev, ...quizStudentPatch(prev, outcome, lessonId, Date.now(), MATH_CURRICULUM) } : prev);
       return;
     }
     void refreshCity().catch(console.error);
@@ -511,7 +507,7 @@ export default function App() {
       <IslandMap
         studentName={activeStudent.name}
         buildings={activeStudent.buildings}
-        completedZoneIds={activeStudent.completedZoneIds ?? []}
+        completedZoneIds={mathCompletions(activeStudent.completedZoneIds)}
         coins={activeStudent.coins}
         diamonds={activeStudent.diamonds ?? GAME_RULES.INITIAL_DIAMONDS}
         competitionScore={activeStudent.competitionScore}

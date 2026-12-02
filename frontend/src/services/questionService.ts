@@ -17,6 +17,7 @@ import { GAME_RULES } from '../constants/gameConfig';
 import { validHint } from '../../server/quizRules';
 import { SAMPLE_QUESTIONS } from '../constants/sampleQuestions';
 import { CreateQuestionInput, LessonTopic, Question, QuestionZone } from '../types/game';
+import { MATH_CURRICULUM } from '../types/mathBank';
 
 const QUESTIONS_COLLECTION = 'questions';
 const LOCAL_CUSTOM_QUESTIONS_KEY = 'educity_custom_questions_v1';
@@ -127,17 +128,16 @@ export async function fetchAllQuestions(): Promise<Question[]> {
   }
 
   const q = query(collection(db, QUESTIONS_COLLECTION), orderBy('createdAt', 'desc'), limit(200));
-  const snapshot = await getDocs(q);
-  return snapshot.docs.map((d) => ({
-    id: d.id,
-    ...(d.data() as Omit<Question, 'id'>),
-  }));
+  const [snapshot, math] = await Promise.all([getDocs(q), getDocs(query(collection(db, QUESTIONS_COLLECTION),
+    where('curriculumVersion', '==', MATH_CURRICULUM)))]);
+  const questions = new Map([...snapshot.docs, ...math.docs].map((doc) => [doc.id, { ...doc.data(), id: doc.id } as Question]));
+  return [...questions.values()].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
 }
 
 function questionValues(input: CreateQuestionInput): Omit<Question, 'id' | 'createdAt' | 'createdBy'> {
   const options = input.options.map((option) => option.trim());
-  const hintLevel1 = validHint(input.hintLevel1, options);
-  const hintLevel2 = validHint(input.hintLevel2, options);
+  const hintLevel1 = input.sourceSha256 ? input.hintLevel1?.trim() : validHint(input.hintLevel1, options);
+  const hintLevel2 = input.sourceSha256 ? input.hintLevel2?.trim() : validHint(input.hintLevel2, options);
   if ((input.hintLevel1?.trim() && !hintLevel1) || (input.hintLevel2?.trim() && !hintLevel2)) {
     throw new Error('Gợi ý phải hướng dẫn suy nghĩ và tránh nêu trực tiếp đáp án.');
   }
@@ -148,6 +148,9 @@ function questionValues(input: CreateQuestionInput): Omit<Question, 'id' | 'crea
     ...(input.zoneId ? { zoneId: input.zoneId, lessonId: input.zoneId } : {}),
     ...(lessonTopic ? { lessonTopic } : {}),
     difficulty: input.difficulty, prompt: input.prompt.trim(), options, correctIndex: input.correctIndex,
+    ...(input.curriculumVersion ? { curriculumVersion: input.curriculumVersion } : {}),
+    ...(input.status ? { status: input.status, active: input.status === 'active' } : {}),
+    ...(input.blocks ? { blocks: input.blocks } : {}),
     ...(input.explanation?.trim() ? { explanation: input.explanation.trim() } : {}),
     ...(hintLevel1 ? { hintLevel1 } : {}),
     ...(hintLevel2 ? { hintLevel2 } : {}),
@@ -176,7 +179,7 @@ export async function updateQuestion(questionId: string, input: CreateQuestionIn
     return;
   }
   await updateDoc(doc(db, QUESTIONS_COLLECTION, questionId), {
-    ...values,
+    ...values, updatedAt: Date.now(),
     zoneId: values.zoneId ?? deleteField(), lessonId: values.lessonId ?? deleteField(),
     lessonTopic: values.lessonTopic ?? deleteField(), explanation: values.explanation ?? deleteField(),
     hintLevel1: values.hintLevel1 ?? deleteField(), hintLevel2: values.hintLevel2 ?? deleteField(),

@@ -6,7 +6,7 @@ import type { BoardRoll, BoardSettings, BoardTile } from '../types/board';
 import type { BuildTier, ConstructionSettings, Currency } from '../types/cityWorld';
 import type { CityHistoryEntry, EnvironmentSettings, ShopItem } from '../types/environment';
 import type { QuestionPerformance, ReportCursor, ReportFilter } from './questionReport';
-import type { CatalogLesson, StudentQuizHistory } from '../types/lessonCatalog';
+import type { CatalogLesson, StudentQuizHistory, StudentQuizHistoryDetail } from '../types/lessonCatalog';
 
 export class GameplayHttpError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
@@ -46,6 +46,7 @@ export const lessonCatalogApi = {
 
 export const timedQuizApi = {
   history: () => request<StudentQuizHistory[]>({ action: 'quiz-history' }),
+  historyDetail: (attemptId: string) => request<StudentQuizHistoryDetail>({ action: 'quiz-history-detail', attemptId }),
   exams: (lessonId: string) => request<{ id: string; title: string }[]>({ action: 'exams', lessonId }),
   start: (lessonId: string, requestId: string, examId?: string) =>
     request<TimedQuiz>({ action: 'start', lessonId, requestId, examId }),

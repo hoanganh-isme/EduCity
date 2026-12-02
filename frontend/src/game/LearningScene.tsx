@@ -4,6 +4,7 @@ import { ISLAND_PLOTS, type IslandZoneMeta } from '../constants/gameConfig';
 import type { StudentProfile } from '../types/game';
 import type { BuildingJob } from '../types/cityWorld';
 import { visibleLitter } from '../types/environment';
+import { mathCompletions } from '../types/mathBank';
 import type { IslandVisitMode } from '../components/IslandMap';
 import { buildingSprite, lessonSprite, Sprite, type SpriteKey } from './sprites';
 import { lessonArt, plotArt, plaza, type WorldPoint } from './worldLayout';
@@ -119,7 +120,7 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
     return () => window.clearTimeout(timer);
   }, [burst]);
 
-  const doneIds = new Set(student.completedZoneIds);
+  const doneIds = new Set(mathCompletions(student.completedZoneIds));
   const lessons = currentLessons.map((site) => ({ ...site, done: doneIds.has(site.zone.id) }));
   const completed = zones.filter(({ id }) => doneIds.has(id)).length;
   const dirty = student.greenIndex < warningThreshold;

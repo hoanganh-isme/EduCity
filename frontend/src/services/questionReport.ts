@@ -24,6 +24,7 @@ export interface ReportFilter {
   studentId?: string;
   lessonId?: string;
   examId?: string;
+  curriculumVersion?: string;
 }
 export interface ReportCursor { id: string; at: number }
 
@@ -40,6 +41,7 @@ export function summarizeQuestions(attempts: QuizAttempt[], filter: ReportFilter
       (filter.className && filter.className !== attempt.className) ||
       (filter.studentId && filter.studentId !== attempt.studentId) ||
       (filter.lessonId && filter.lessonId !== lessonId) ||
+      (filter.curriculumVersion && filter.curriculumVersion !== attempt.curriculumVersion) ||
       (filter.examId && filter.examId !== attempt.examId)) continue;
     for (const answer of attempt.answers) {
       const key = JSON.stringify([lessonId, answer.questionId]);
