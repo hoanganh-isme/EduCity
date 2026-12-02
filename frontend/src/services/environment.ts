@@ -1,4 +1,4 @@
-import { GAME_RULES, ISLAND_ZONES } from '../constants/gameConfig.js';
+import { GAME_RULES, ISLAND_ZONES, TREE_PLOTS } from '../constants/gameConfig.js';
 import { spend } from './construction.js';
 import type { Currency } from '../types/cityWorld.js';
 import { clampGreen, cleanupLimit, greenStatusPatch, visibleLitter, type EnvironmentSettings, type ShopItem } from '../types/environment.js';
@@ -33,27 +33,30 @@ export function buyShopItem(city: StudentProfile, item: ShopItem, currency: Curr
   return addInventory(spend(city, currency, item[currency]), item.id);
 }
 
-export function addInventory(city: StudentProfile, itemId: string): StudentProfile {
+export function addInventory(city: StudentProfile, itemId: string, count = 1): StudentProfile {
   const previous = Object.hasOwn(city.inventory ?? {}, itemId) ? city.inventory?.[itemId] ?? 0 : 0;
-  return { ...city, inventory: { ...city.inventory, [itemId]: previous + 1 } };
+  return { ...city, inventory: { ...city.inventory, [itemId]: previous + count } };
 }
 
-export function useShopItem(city: StudentProfile, item: ShopItem, zoneId: string, shop: readonly ShopItem[], now: number,
+export function useShopItem(city: StudentProfile, item: ShopItem, targetId: string, shop: readonly ShopItem[], now: number,
   catalogZone = false): StudentProfile {
-  if (!catalogZone && !ISLAND_ZONES.some(({ id }) => id === zoneId)) throw new Error('Hãy chọn đúng khu vực.');
   const count = city.inventory?.[item.id] ?? 0;
   if (count < 1) throw new Error('Bạn không có vật phẩm này trong túi.');
   if (item.kind === 'cleanup') {
-    const level = visibleLitter(city)[zoneId] ?? 0;
+    if (!catalogZone && !ISLAND_ZONES.some(({ id }) => id === targetId)) throw new Error('Hãy chọn đúng khu vực.');
+    const level = visibleLitter(city)[targetId] ?? 0;
     if (level === 0) throw new Error('Khu vực này hiện không có rác.');
     if (level > cleanupLimit(item, shop)) throw new Error(`Rác cấp ${level} cần dụng cụ dọn rác mạnh hơn.`);
+  } else {
+    if (!TREE_PLOTS.some(({ id }) => id === targetId)) throw new Error('Hãy chọn đúng ô trồng cây.');
+    if ((city.plantedTrees?.[targetId] ?? 0) > 0) throw new Error('Ô này đã có cây. Em hãy chọn ô trống khác.');
   }
   return {
     ...city,
     inventory: { ...city.inventory, [item.id]: count - 1 },
     ...(item.kind === 'cleanup'
-      ? { litter: { ...city.litter, [zoneId]: 0 } }
-      : { plantedTrees: { ...city.plantedTrees, [zoneId]: (city.plantedTrees?.[zoneId] ?? 0) + 1 } }),
+      ? { litter: { ...city.litter, [targetId]: 0 } }
+      : { plantedTrees: { ...city.plantedTrees, [targetId]: 1 } }),
     ...greenStatusPatch(city, item.greenGain, now),
   };
 }

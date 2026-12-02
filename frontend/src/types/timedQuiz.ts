@@ -37,6 +37,8 @@ export interface QuizDecision {
   firstOpenedAt?: number;
   lastInteractionAt?: number;
   advancedAt?: number;
+  deferredAt?: number;
+  reviewedAt?: number;
   timeSpentSeconds?: number;
   freeHintUsed?: boolean;
   paidHintUsed?: boolean;

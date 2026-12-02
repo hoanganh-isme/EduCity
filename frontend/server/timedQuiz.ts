@@ -9,7 +9,7 @@ import {
   type ActiveQuiz, type FinishedQuiz, type QuizDecision, type QuizSettingsView,
   type QuizTimingSettings, type TimedQuiz, type HintPolicy,
 } from '../src/types/timedQuiz.js';
-import { currentWrongIndex, documentId, getHintOffer, gradeQuiz, grantHint, nextUnanswered, quizResumeIndex,
+import { currentWrongIndex, deferQuizQuestion, documentId, getHintOffer, gradeQuiz, grantHint, nextUnanswered, quizResumeIndex,
   readQuestion, RequestError, setQuizDecision, type SessionQuestion } from './quizRules.js';
 import { HINT_PATH, readHintPolicy } from './hintSettings.js';
 import { isDefaultLesson, loadLessonCatalog, readCatalogLesson } from './lessonCatalog.js';
@@ -76,8 +76,7 @@ function quizView(attemptId: string, session: QuizSession, now: number): ActiveQ
     questions: session.questions.map(({ id, prompt, options, blocks }) => ({ id, prompt, options, ...(blocks ? { blocks } : {}) })),
     decisions: session.decisions,
     resumeIndex: quizResumeIndex(session.decisions),
-    hintOffers: session.questions.map((question, i) => getHintOffer(question, session.decisions[i], session.decisions,
-      session.hintPolicy ?? defaultHintPolicy)),
+    hintOffers: session.decisions.map((decision) => getHintOffer(decision, session.decisions, session.hintPolicy ?? defaultHintPolicy)),
     questionSource: session.questionSource ?? 'firebase',
   };
 }
@@ -237,7 +236,7 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
 }
 
 export async function accessQuiz(
-  db: Firestore, uid: string, action: 'resume' | 'answer' | 'advance' | 'hint' | 'submit' | 'timeout',
+  db: Firestore, uid: string, action: 'resume' | 'answer' | 'advance' | 'defer' | 'hint' | 'submit' | 'timeout',
   input: Record<string, unknown> = {},
 ): Promise<TimedQuiz | null> {
   const requestedId = action === 'resume' ? undefined : documentId(input.attemptId);
@@ -253,10 +252,18 @@ export async function accessQuiz(
     if (!session || session.uid !== uid) throw new RequestError(404, 'Không tìm thấy lượt làm.');
     if (session.result) return action === 'resume' ? null : session.result;
     const now = Date.now();
-    if (now >= session.deadlineAt || action === 'submit') return finalize(db, tx, id, session, now, pointer);
-    if (action === 'answer') {
-      const decisions = setQuizDecision(session.questions, session.decisions, documentId(input.questionId), input.choice,
-        { now, startedAt: session.startedAt, round: input.round });
+    if (now >= session.deadlineAt) return finalize(db, tx, id, session, now, pointer);
+    if (action === 'submit') {
+      if (quizResumeIndex(session.decisions) < session.questions.length) {
+        throw new RequestError(409, 'Em cần hoàn thành các câu còn lại trước khi nộp bài.');
+      }
+      return finalize(db, tx, id, session, now, pointer);
+    }
+    if (action === 'answer' || action === 'defer') {
+      const questionId = documentId(input.questionId);
+      const decisions = action === 'defer' ? deferQuizQuestion(session.questions, session.decisions, questionId, now)
+        : setQuizDecision(session.questions, session.decisions, questionId, input.choice,
+          { now, startedAt: session.startedAt, round: input.round });
       if (decisions !== session.decisions) tx.update(ref, { decisions });
       session.decisions = decisions;
     }
@@ -264,6 +271,9 @@ export async function accessQuiz(
       const index = nextUnanswered(session.decisions) - 1;
       const last = session.decisions[index];
       if (last && !last.advancedAt && session.questions[index].id === input.questionId) {
+        if (currentWrongIndex(session.decisions) === index) {
+          throw new RequestError(409, 'Hãy thử lại hoặc chọn Làm lại sau khi có thể.');
+        }
         session.decisions[index] = { ...last, advancedAt: now, retryAvailable: false };
         tx.update(ref, { decisions: session.decisions });
       }

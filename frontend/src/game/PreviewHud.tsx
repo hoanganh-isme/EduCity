@@ -20,9 +20,6 @@ export function PreviewHud({ student, soundOn, onSound, onBoard, onShop, onHisto
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const classic = new URL(window.location.href);
-  classic.searchParams.delete('preview');
-  classic.searchParams.set('graphics', 'classic');
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,7 +67,6 @@ export function PreviewHud({ student, soundOn, onSound, onBoard, onShop, onHisto
               {error && <p role="alert">{error}</p>}
               <button type="submit" className="edu25d-action" disabled={saving}>Lưu hồ sơ</button>
             </form>}
-            <a href={classic.href}><ArrowLeft size={16} /> Mở giao diện cũ</a>
             <button type="button" onClick={onLogout}><LogOut size={16} /> Đăng xuất</button>
           </div>
         </details>

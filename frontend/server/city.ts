@@ -101,7 +101,7 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
             historyLabel = `Mua ${item.name}`;
           } else {
             const zoneId = documentId(input.zoneId);
-            if (!isDefaultLesson(zoneId)) {
+            if (item.kind === 'cleanup' && !isDefaultLesson(zoneId)) {
               readCatalogLesson(zoneId, (await tx.get(db.doc(`lessons/${zoneId}`))).data());
             }
             patch = useShopItem(settled, item, zoneId, shop, now, true);
@@ -130,7 +130,8 @@ export async function cityAction(db: Firestore, uid: string, input: Record<strin
           const result = answerBoard(settled, pending.challenge, input.choice, environment, now);
           patch = result.student;
           boardAnswer = { correct: result.correct, answer: result.answer };
-          historyLabel = result.correct ? 'Thử thách môi trường: trả lời đúng' : 'Thử thách môi trường: chưa đúng hoặc bỏ qua';
+          const activity = pending.challenge.kind === 'chance' ? 'Thẻ Cơ hội' : 'Thử thách môi trường';
+          historyLabel = `${activity} · ${result.correct ? 'Trả lời đúng' : input.choice === null ? 'Bỏ qua' : 'Trả lời sai'}`;
           break;
         }
       }

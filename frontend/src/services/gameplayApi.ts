@@ -54,6 +54,7 @@ export const timedQuizApi = {
   decide: (attemptId: string, questionId: string, choice: number | null, round?: number) =>
     request<TimedQuiz>({ action: 'answer', attemptId, questionId, choice, round }),
   advance: (attemptId: string, questionId: string) => request<TimedQuiz>({ action: 'advance', attemptId, questionId }),
+  defer: (attemptId: string, questionId: string) => request<TimedQuiz>({ action: 'defer', attemptId, questionId }),
   hint: (attemptId: string, questionId: string, level: 1 | 2) => request<TimedQuiz>({ action: 'hint', attemptId, questionId, level }),
   previewQuestions: (lessonId: string) => request<{ questions: SessionQuestion[]; source: 'builtin' | 'firebase'; hintPolicy: HintPolicy }>({ action: 'quiz-preview-questions', lessonId }),
   submit: (attemptId: string, timedOut: boolean) =>

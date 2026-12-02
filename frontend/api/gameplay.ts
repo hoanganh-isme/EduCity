@@ -108,11 +108,20 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     if (actor.role !== 'student') throw new RequestError(403, 'Thao tác chỉ dành cho học sinh.');
     switch (input.action) {
       case 'quiz-history': {
-        const snapshot = await db.collection('quiz_attempts').where('studentId', '==', actor.uid)
-          .orderBy('completedAt', 'desc').limit(30)
-          .select('zoneTitle', 'completedAt', 'correctCount', 'totalQuestions', 'coinsEarned', 'questionSource').get();
-        const rows = snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id }) as StudentQuizHistory);
-        return send(res, 200, rows);
+        const query = db.collection('quiz_attempts').where('studentId', '==', actor.uid)
+          .select('zoneTitle', 'completedAt', 'correctCount', 'totalQuestions', 'coinsEarned', 'questionSource');
+        const limit = 30;
+        const docs = await query.orderBy('completedAt', 'desc').limit(limit).get()
+          .then((snapshot) => snapshot.docs)
+          .catch(async (error: unknown) => {
+            if (!(error instanceof Error) || !('code' in error) || error.code !== 9 || !/\bindex\b/i.test(error.message)) throw error;
+            // The single-field query still scopes reads to the signed-in student when the composite index is unavailable.
+            const { docs } = await query.get();
+            return docs.filter((doc) => Number.isFinite(doc.get('completedAt')))
+              .sort((a, b) => b.get('completedAt') - a.get('completedAt') || Number(b.id > a.id) - Number(b.id < a.id))
+              .slice(0, limit);
+          });
+        return send(res, 200, docs.map((doc) => ({ ...doc.data(), id: doc.id }) as StudentQuizHistory));
       }
       case 'quiz-history-detail': {
         const record = (await db.doc(`quiz_attempts/${documentId(input.attemptId)}`).get()).data();
@@ -124,6 +133,7 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
       case 'resume':
       case 'answer':
       case 'advance':
+      case 'defer':
       case 'hint':
       case 'submit':
       case 'timeout': return send(res, 200, await accessQuiz(db, actor.uid, input.action, input));

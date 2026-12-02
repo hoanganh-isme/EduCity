@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Clock3, Lightbulb, Loader2, X } from 'lucide-react';
 import { type IslandZoneMeta } from '../constants/gameConfig';
-import { getHintOffer, gradeQuiz, grantHint, quizResumeIndex, setQuizDecision, type SessionQuestion } from '../../server/quizRules';
+import { canDeferQuizQuestion, deferQuizQuestion, getHintOffer, gradeQuiz, grantHint, isQuizReviewPending,
+  quizAnswerCount, quizResumeIndex, setQuizDecision, type SessionQuestion } from '../../server/quizRules';
 import { timedQuizApi } from '../services/gameplayApi';
 import { computeQuizOutcome } from '../services/quizOutcome';
 import type { QuizOutcome } from '../types/game';
@@ -17,7 +18,6 @@ interface QuizModalProps {
   initialQuiz?: TimedQuiz | null;
   previewGreenIndex?: number;
   previewCoins?: number;
-  modern?: boolean;
   onHintPurchased: (cost: number) => void;
   visible: boolean;
   onClose: (keepRunning: boolean) => void;
@@ -39,7 +39,7 @@ function renderTime(seconds: number) {
   return [Math.floor(seconds / 60), seconds % 60].map((value) => String(value).padStart(2, '0')).join(':');
 }
 
-export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, previewCoins = 0, modern = false, onHintPurchased, visible, onClose, onFinished }: QuizModalProps) {
+export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, previewCoins = 0, onHintPurchased, visible, onClose, onFinished }: QuizModalProps) {
   const [quiz, setQuiz] = useState<TimedQuiz | null>(initialQuiz);
   const [index, setIndex] = useState(initialQuiz?.status === 'started' ? nextIndex(initialQuiz) : 0);
   const [selected, setSelected] = useState<number | null>(null);
@@ -57,7 +57,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
   const mounted = useRef(true);
   const isPreview = previewGreenIndex !== undefined;
   const beforeStart = quiz === null;
-  const focus = useDialogFocus(visible && modern, () => {
+  const focus = useDialogFocus(visible, () => {
     if (!pending || quiz) onClose(!isPreview && quiz?.status === 'started');
   });
 
@@ -165,34 +165,50 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
   const question = quiz?.status === 'started' ? quiz.questions[index] : undefined;
   const decision = quiz?.status === 'started' ? quiz.decisions[index] : undefined;
   const hintOffer = quiz?.status === 'started' ? quiz.hintOffers?.[index] : undefined;
-  const canAnswer = !decision || decision.retryAvailable;
+  const reviewing = decision?.deferredAt !== undefined;
+  const canAnswer = !decision || decision.retryAvailable || isQuizReviewPending(decision);
+  const canDefer = canDeferQuizQuestion(decision);
   const correctNow = decision?.finalAnswerCorrect ?? decision?.firstAnswerCorrect;
+  const canAdvance = Boolean(decision && !canAnswer && (correctNow || decision.reviewedAt !== undefined));
+  const deferredCount = quiz?.status === 'started' ? quiz.decisions.filter(isQuizReviewPending).length : 0;
+  const answeredCount = quiz?.status === 'started' ? quiz.decisions.filter(Boolean).length - deferredCount : 0;
+  const upcomingIndex = quiz?.status === 'started' ? nextIndex(quiz) : 0;
 
   const previewNow = (started: ActiveQuiz) => started.startedAt + performance.now() - previewAnchor.current;
 
   function asPreview(started: ActiveQuiz, decisions: ActiveQuiz['decisions'], now: number): ActiveQuiz {
     return {
       ...started, decisions, serverNow: now, resumeIndex: quizResumeIndex(decisions),
-      hintOffers: previewQuestions.current.map((question, i) => getHintOffer(question, decisions[i], decisions, previewHintPolicy.current)),
+      hintOffers: decisions.map((entry) => getHintOffer(entry, decisions, previewHintPolicy.current)),
     };
   }
 
-  function decide(choice: number | null) {
+  function decide(choice: number) {
     if (!question || quiz?.status !== 'started' || remaining <= 0) return;
-    const round = (decision?.answerAttempts?.length ?? (decision?.firstSelectedIndex != null ? 1 : 0)) + 1;
+    const round = quizAnswerCount(decision) + 1;
     void run(async () => {
       const now = previewNow(quiz);
       const result = isPreview
         ? asPreview(quiz, setQuizDecision(previewQuestions.current, quiz.decisions, question.id, choice,
           { now, startedAt: quiz.startedAt, round }), now)
         : await timedQuizApi.decide(quiz.attemptId, question.id, choice, round);
-      if (choice !== null && result.status === 'started') {
+      if (result.status === 'started') {
         const current = result.decisions[index];
+        setSelected(null);
         if (current?.finalAnswerCorrect ?? current?.firstAnswerCorrect) playCorrectSound();
         else playWrongSound();
       }
       return result;
-    }, choice === null ? undefined : index);
+    }, index);
+  }
+
+  function defer() {
+    if (!question || quiz?.status !== 'started' || !canDefer || remaining <= 0) return;
+    void run(() => {
+      if (!isPreview) return timedQuizApi.defer(quiz.attemptId, question.id);
+      const now = previewNow(quiz);
+      return Promise.resolve(asPreview(quiz, deferQuizQuestion(previewQuestions.current, quiz.decisions, question.id, now), now));
+    });
   }
 
   function advance() {
@@ -228,9 +244,8 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
   if (!visible) return null;
 
   return (
-    <div className={modern ? 'edu25d-modal-backdrop' : 'fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs'}>
-      <section {...(modern ? focus : {})} role="dialog" aria-modal="true" aria-labelledby="quiz-title"
-        className={modern ? 'edu25d-dialog edu25d-quiz' : 'max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-6'}>
+    <div className="edu25d-modal-backdrop">
+      <section {...focus} role="dialog" aria-modal="true" aria-labelledby="quiz-title" className="edu25d-dialog edu25d-quiz">
         <header className="edu25d-quiz-header mb-4 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <div className="text-xs font-bold text-violet-700">{isPreview ? 'Làm thử Giáo viên' : zoneMeta.badge}</div>
@@ -248,10 +263,10 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
             </button>
           </div>
         </header>
-        {modern && quiz?.status === 'started' && <div className="edu25d-quiz-progress">
+        {quiz?.status === 'started' && <div className="edu25d-quiz-progress">
           <span><BookOpen size={16} /> Tiến độ</span>
-          <progress aria-label="Tiến độ bài làm" max={quiz.questions.length} value={quiz.decisions.filter(Boolean).length} />
-          <b>{quiz.decisions.filter(Boolean).length}/{quiz.questions.length}</b>
+          <progress aria-label="Tiến độ bài làm" max={quiz.questions.length} value={answeredCount} />
+          <b>{answeredCount}/{quiz.questions.length}</b>
         </div>}
         {quiz?.status === 'started' && quiz.questionSource === 'builtin' && <p className="mb-3 text-xs font-semibold text-violet-700">Bộ câu hỏi luyện tập của EduCity</p>}
         {error && <p role="alert" className="mb-3 rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-800">{error}</p>}
@@ -262,9 +277,9 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
         )}
         {!quiz ? (
           <div className="space-y-3">
-            {modern && <div className="edu25d-quiz-intro">
+            <div className="edu25d-quiz-intro">
               <Sprite asset={lessonSprite[zoneMeta.artType]} /><p>{zoneMeta.subtitle || zoneMeta.title}</p>
-            </div>}
+            </div>
             <p className="text-sm text-slate-600">Đồng hồ bắt đầu khi bạn vào bài và tiếp tục chạy nếu bạn đóng cửa sổ.</p>
             {exams.length > 0 && (
               <label className="block text-sm font-semibold">Bộ câu hỏi
@@ -279,7 +294,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
         ) : quiz.status === 'completed' ? (
           <div className="space-y-3">
             <h3 className="text-xl font-extrabold text-slate-900">{quiz.completionReason === 'timeout' ? 'Nộp tự động khi hết giờ' : 'Đã nộp bài'} · {quiz.outcome.correctCount}/{quiz.outcome.totalQuestions} câu đúng</h3>
-            {modern && quiz.outcome.coinsEarned > 0 && <RewardBurst key={quiz.attemptId} asset="coin" label={`+${quiz.outcome.coinsEarned} xu`} />}
+            {quiz.outcome.coinsEarned > 0 && <RewardBurst key={quiz.attemptId} asset="coin" label={`+${quiz.outcome.coinsEarned} xu`} />}
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
                 ['Xu nhận được', `+${quiz.outcome.coinsEarned}`, 'bg-amber-50 text-amber-900'],
@@ -317,7 +332,10 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-xs font-bold text-slate-500">Câu {index + 1} / {quiz.questions.length}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-500">
+              <p>{reviewing ? 'Làm lại cuối bài · ' : ''}Câu {index + 1} / {quiz.questions.length}</p>
+              {!reviewing && deferredCount > 0 && <p>{deferredCount} câu chờ làm lại</p>}
+            </div>
             <div className="edu25d-question-prompt font-extrabold text-slate-900"><QuestionContent prompt={question.prompt} blocks={question.blocks} /></div>
             {question.options.map((option, i) => (
               <button key={i} type="button" aria-pressed={(canAnswer ? selected : decision?.finalSelectedIndex ?? decision?.firstSelectedIndex) === i}
@@ -326,9 +344,12 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
                 {String.fromCharCode(65 + i)}. {option}
               </button>
             ))}
-            {decision && !canAnswer && <p role="status" className={`edu25d-feedback ${correctNow ? 'is-correct' : 'is-wrong'} text-sm font-semibold`}>{correctNow ? 'Đúng rồi!' : 'Chưa đúng. Bạn có thể bỏ qua câu này.'}</p>}
+            {decision && !(reviewing && canAnswer) && <p role="status" className={`edu25d-feedback ${correctNow ? 'is-correct' : 'is-wrong'} text-sm font-semibold`}>
+              {correctNow ? 'Đúng rồi!' : canAnswer ? 'Chưa đúng. Em hãy đọc gợi ý rồi thử lại.'
+                : canDefer ? 'Chưa đúng. Em có thể lưu câu này để làm lại cuối bài.' : 'Câu này vẫn chưa đúng.'}
+            </p>}
             {decision?.hint && <p role="status" className="edu25d-hint rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950">
-              {modern && <Lightbulb size={18} aria-hidden="true" />} <span className="whitespace-pre-wrap">Gợi ý: {decision.hint}</span></p>}
+              <Lightbulb size={18} aria-hidden="true" /> <span className="whitespace-pre-wrap">Gợi ý: {decision.hint}</span></p>}
             {hintOffer && (hintOffer.free || hintOffer.paid) && (
               <div className="flex flex-wrap gap-2">
                 {hintOffer.free && <button type="button" className={secondary} disabled={pending} onClick={() => useHint(1)}>Gợi ý miễn phí</button>}
@@ -338,15 +359,15 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
               </div>
             )}
             <div className="flex flex-wrap justify-end gap-2">
-              {!correctNow && <button type="button" className={secondary} onClick={() => decide(null)} disabled={pending}>Bỏ qua</button>}
-              {(decision && !canAnswer)
-                ? <button type="button" className={primary} disabled={pending} onClick={advance}>
-                    {index + 1 === quiz.questions.length ? 'Tiếp tục đến nộp bài' : 'Câu tiếp theo'}
-                  </button>
-                : <button type="button" className={primary} disabled={selected === null || pending}
-                    onClick={() => { if (selected !== null) decide(selected); }}>
-                    {pending ? <Loader2 aria-label="Đang lưu" className="h-5 w-5 animate-spin" /> : decision ? 'Trả lời lại' : 'Xác nhận đáp án'}
-                  </button>}
+              {canDefer && <button type="button" className={secondary} onClick={defer} disabled={pending}>Làm lại sau</button>}
+              {canAdvance && <button type="button" className={primary} disabled={pending} onClick={advance}>
+                {upcomingIndex >= quiz.questions.length ? 'Tiếp tục đến nộp bài'
+                  : isQuizReviewPending(quiz.decisions[upcomingIndex]) ? 'Làm lại câu đã lưu' : 'Câu tiếp theo'}
+              </button>}
+              {canAnswer && <button type="button" className={primary} disabled={selected === null || pending}
+                onClick={() => { if (selected !== null) decide(selected); }}>
+                {pending ? <Loader2 aria-label="Đang lưu" className="h-5 w-5 animate-spin" /> : decision ? 'Trả lời lại' : 'Xác nhận đáp án'}
+              </button>}
             </div>
           </div>
         )}

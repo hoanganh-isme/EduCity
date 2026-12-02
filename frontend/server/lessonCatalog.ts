@@ -21,10 +21,7 @@ function lessonFrom(id: string, raw?: FirebaseFirestore.DocumentData): Omit<Cata
     shortLabel: text(raw?.shortLabel, 42) || fallback?.lesson.shortLabel || title,
     subtitle: text(raw?.description, 300) || fallback?.lesson.subtitle || '',
     badge: topic ?? (zone === 'competition' ? 'Thi đấu' : zone === 'synthesis' ? 'Tổng hợp' : 'Bài học'),
-    accentClass: fallback?.lesson.accentClass ?? 'from-emerald-500 to-teal-600',
     artType: artKeys.find((key) => key === raw?.artType) ?? fallback?.lesson.artType ?? 'book',
-    mapX: fallback?.lesson.mapX ?? 50,
-    mapY: fallback?.lesson.mapY ?? 50,
     active: raw?.isActive !== false,
     order: typeof raw?.order === 'number' && Number.isSafeInteger(raw.order) ? raw.order : fallback?.order ?? 100,
   };

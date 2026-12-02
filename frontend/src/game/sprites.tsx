@@ -30,7 +30,7 @@ export function buildingSprite(type: string, level: number): SpriteKey {
 }
 
 export function itemSprite(id: string, kind: 'plant' | 'cleanup'): SpriteKey {
-  if (kind === 'plant') return 'seedling';
+  if (kind === 'plant') return 'tree';
   if (id === 'cleanup-kit' || id === 'truck') return id;
   return 'broom';
 }

@@ -14,7 +14,8 @@ export function WorldCamera({ children }: { children: ReactNode }) {
   const fingers = useRef(new Map<number, Point>());
   const origin = useRef<Point | null>(null);
   const blockClick = useRef(false);
-  const fit = Math.min(size.width / WORLD_WIDTH, size.height / WORLD_HEIGHT);
+  // The taller phone viewport can zoom in slightly while keeping every map destination in frame.
+  const fit = Math.min(size.width * 1.10 / WORLD_WIDTH, size.height / WORLD_HEIGHT);
 
   useEffect(() => {
     const element = frame.current;

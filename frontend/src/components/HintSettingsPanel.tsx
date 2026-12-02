@@ -34,8 +34,7 @@ export function HintSettingsPanel() {
     <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
       <h2 className="font-extrabold">Gợi ý học tập</h2>
       {policy && <form className="space-y-3 text-sm" onSubmit={save}>
-        <label className="flex gap-2"><input type="checkbox" checked={policy.freePerQuestion === 1}
-          onChange={(e) => setPolicy({ ...policy, freePerQuestion: e.target.checked ? 1 : 0 })} /> Một gợi ý miễn phí mỗi câu</label>
+        <p>Gợi ý miễn phí tự mở sau lần trả lời sai đầu tiên.</p>
         <label>Giá gợi ý trả xu<input className={field} required min={1} max={1000} type="number" value={policy.paidCost}
           onChange={(e) => setPolicy({ ...policy, paidCost: e.target.valueAsNumber })} /></label>
         <label>Số câu tối đa được mua gợi ý trong một lượt<input className={field} required min={0} max={2} type="number"

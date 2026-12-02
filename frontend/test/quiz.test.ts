@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gradeQuiz, setQuizDecision, type SessionQuestion } from '../server/quizRules';
+import { deferQuizQuestion, gradeQuiz, grantHint, quizResumeIndex, setQuizDecision, type SessionQuestion } from '../server/quizRules';
 import { computeQuizOutcome, quizStudentPatch } from '../src/services/quizOutcome';
-import { defaultQuizTiming, getQuizSeconds, secondsUntilDeadline } from '../src/types/timedQuiz';
+import { defaultHintPolicy, defaultQuizTiming, getQuizSeconds, secondsUntilDeadline } from '../src/types/timedQuiz';
 import { accelerateConstruction, orderConstruction, settleConstruction } from '../src/services/construction';
 import { accelerationCost, defaultConstruction } from '../src/types/cityWorld';
 import type { StudentProfile } from '../src/types/game';
 import { buyShopItem, settleEnvironment, useShopItem } from '../src/services/environment';
 import { defaultEnvironment, defaultShop } from '../src/types/environment';
 import { heartPatch, nextHeartResetAt, settleDailyHearts } from '../src/services/cityActions';
+import { answerBoard, rollBoard } from '../src/services/boardPlay';
+import { readBoard } from '../server/boardSettings';
 
 const questions: SessionQuestion[] = [
   { id: 'a', prompt: 'Câu A', options: ['A', 'B', 'C', 'D'], correctIndex: 2, explanation: 'Giải thích A' },
@@ -25,23 +27,37 @@ test('exam overrides lesson and default, and countdown survives elapsed time', (
   assert.equal(secondsUntilDeadline(10_000, 10_001), 0);
 });
 
-test('skip before and after a wrong answer, preserving first-answer statistics', () => {
-  let choices = setQuizDecision(questions, [null, null, null], 'a', null);
-  choices = setQuizDecision(questions, choices, 'b', 0);
-  choices = setQuizDecision(questions, choices, 'b', null);
-  const answers = gradeQuiz(questions, choices);
-  assert.deepEqual(answers.map((answer) => answer.status), ['skipped', 'skipped', 'unanswered']);
-  assert.deepEqual(answers.map((answer) => answer.firstAnswerCorrect), [null, false, null]);
-  assert.deepEqual(answers.map((answer) => answer.selectedIndex), [null, null, null]);
-  assert.equal(answers[0].explanation, 'Giải thích A');
-  assert.equal(computeQuizOutcome(answers.filter((answer) => answer.isCorrect).length, answers.length, 65).coinsEarned, 0);
+test('wrong answers open a free hint and deferred questions return at the end', () => {
+  const timing = { now: 10, startedAt: 1 };
+  let choices = setQuizDecision(questions, [null, null, null], 'a', 0, { ...timing, round: 1 });
+  assert.equal(choices[0]?.freeHintUsed, true);
+  assert(choices[0]?.hint);
+  assert.throws(() => deferQuizQuestion(questions, choices, 'a', 11));
+  choices = setQuizDecision(questions, choices, 'a', 1, { ...timing, now: 12, round: 2 });
+  assert(choices[0]);
+  const paid = grantHint(questions[0], choices[0], choices, defaultHintPolicy, 2, 13);
+  assert.match(paid.decision.hint ?? '', /loại phương án D/);
+  assert.equal(paid.cost, defaultHintPolicy.paidCost);
+  choices = deferQuizQuestion(questions, choices, 'a', 13);
+  assert.equal(quizResumeIndex(choices), 1);
+  assert.equal(gradeQuiz(questions, choices)[0].status, 'unanswered');
+  choices = setQuizDecision(questions, choices, 'b', 1, timing);
+  choices = setQuizDecision(questions, choices, 'c', 3, timing);
+  assert.equal(quizResumeIndex(choices), 0);
+  choices = setQuizDecision(questions, choices, 'a', 2, { ...timing, now: 20, round: 3 });
+  assert.equal(quizResumeIndex(choices), 3);
+  const [reviewed] = gradeQuiz(questions, choices);
+  assert.equal(reviewed.firstAnswerCorrect, false);
+  assert.equal(reviewed.isCorrect, true);
+  assert.equal(reviewed.answerAttempts?.length, 3);
+  assert.equal(reviewed.explanation, 'Giải thích A');
 });
 
 test('validated decisions preserve the first answer and reject out-of-order questions', () => {
   assert.throws(() => setQuizDecision(questions, [null, null, null], 'b', 1), /câu hiện tại/);
   assert.throws(() => setQuizDecision(questions, [null, null, null], 'a', -1), /Lựa chọn/);
   const choices = setQuizDecision(questions, [null, null, null], 'a', 2);
-  assert.equal(setQuizDecision(questions, choices, 'a', null), choices);
+  assert.throws(() => setQuizDecision(questions, choices, 'a', null), /Lựa chọn/);
   assert.equal(setQuizDecision(questions, choices, 'a', 3), choices);
   assert.equal(gradeQuiz(questions, choices)[0].isCorrect, true);
 });
@@ -51,6 +67,46 @@ const city: StudentProfile = {
   buildings: [], competitionScore: 0, createdAt: 0, updatedAt: 0,
 };
 const order = { id: 'job', plotId: 'plot-1', buildingType: 'eco-park', expectedLevel: 0, currency: 'coins' as const };
+
+test('the 18 default board tiles apply their published rewards and restoration levels', () => {
+  const board = readBoard();
+  const { tiles } = board;
+  assert.equal(tiles.length, 18);
+  assert.equal(new Set(tiles.map(({ gridRow, gridCol }) => `${gridRow},${gridCol}`)).size, 18);
+  for (const [kind, count] of Object.entries({ start: 1, coins: 4, diamond: 2, challenge: 3, item: 4, chance: 2, energy: 2 })) {
+    assert.equal(tiles.filter((tile) => tile.kind === kind).length, count, kind);
+  }
+  const land = (index: number, settings: Partial<StudentProfile> = {}) => rollBoard({ ...city, ...settings,
+    boardPosition: (index + tiles.length - 1) % tiles.length, diceTurns: 1 }, board, defaultEnvironment, 'turn', () => 0, 5000);
+  assert.equal(land(0).student.coins, city.coins);
+  assert.deepEqual([1, 6, 10, 15].map((index) => land(index).student.coins - city.coins), [20, 50, 80, 100]);
+  assert.deepEqual([3, 12].map((index) => land(index).student.diamonds), [10, 15]);
+  assert.deepEqual([7, 16].map((index) => land(index, { energy: 9 }).student.energy), [11, 14]);
+  assert.equal(land(5, { inventory: { broom: 1 } }).student.inventory?.broom, 3);
+  assert.equal(land(5).student.greenIndex, 80);
+  assert.equal(land(5, { greenIndex: 90 }).student.greenIndex, 90);
+  const restored = land(9, { litter: { 'zone-lesson-1': 4 } }).student;
+  assert.equal(restored.inventory?.tree, 2);
+  assert.equal(restored.greenIndex, 100);
+  assert.deepEqual(restored.litter, {});
+  assert.equal(land(13).student.inventory?.broom, 1);
+  assert.equal(land(17).student.inventory?.tree, 1);
+
+  for (const index of [4, 8, 14]) {
+    const landed = land(index);
+    const card = landed.challenge;
+    assert(card);
+    assert.equal(card.prompt, board.challenges.find(({ id }) => id === tiles[index].challengeId)?.prompt);
+    assert.equal(answerBoard(landed.student, card, card.correctIndex, defaultEnvironment, 5000).student.greenIndex, 70);
+  }
+  const chance = land(2, { coins: 35 });
+  const card = chance.challenge;
+  assert(card);
+  assert.equal(chance.student.boardChallenge?.kind, 'chance');
+  assert.equal(answerBoard(chance.student, card, card.correctIndex, defaultEnvironment, 5000).student.coins, 135);
+  assert.equal(answerBoard(chance.student, card, (card.correctIndex + 1) % 4, defaultEnvironment, 5000).student.coins, 0);
+  assert.equal(answerBoard(chance.student, card, null, defaultEnvironment, 5000).student.coins, 35);
+});
 
 test('daily hearts reset at midnight in Vietnam and retain existing hearts on the first day', () => {
   const before = Date.parse('2026-12-01T16:59:59Z');
@@ -86,6 +142,9 @@ test('diamond construction completes immediately and acceleration charges for re
   assert.equal(instant.student.buildings[0].level, 1);
   const started = orderConstruction(city, defaultConstruction, order, 1000);
   assert.equal(accelerationCost(started.student.buildingJobs![0], 31_000), 1);
+  const lowGreen = { ...started.student, greenIndex: 29 };
+  assert.throws(() => accelerateConstruction(lowGreen, defaultConstruction, 'job', 31_000), /30% Xanh/);
+  assert.equal(settleConstruction(lowGreen, 61_000).buildings[0].level, 1);
   const done = accelerateConstruction(started.student, defaultConstruction, 'job', 31_000);
   assert.equal(done.diamonds, 4);
   assert.equal(done.greenIndex, 57);

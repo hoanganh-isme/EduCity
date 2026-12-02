@@ -49,6 +49,11 @@ test('the imported bank serves all seven static lessons and preserves private an
       assert.equal(response.status, expected, JSON.stringify(value));
       return value;
     };
+    const finishOnTimeout = async (attemptId: string) => {
+      const deadlineAt = Date.now() - 1;
+      await db.doc(`quiz_sessions/${attemptId}`).update({ deadlineAt });
+      return post({ action: 'timeout', attemptId });
+    };
     for (const [index, lesson] of ISLAND_ZONES.entries()) {
       const exams = await post({ action: 'exams', lessonId: lesson.id });
       assert(exams.length > 0);
@@ -72,7 +77,7 @@ test('the imported bank serves all seven static lessons and preserves private an
         assert.equal(start.questions[0].options.length, 3);
         await post({ action: 'answer', attemptId: start.attemptId, questionId: start.questions[0].id, choice: 3 }, 400);
       }
-      const finish = await post({ action: 'submit', attemptId: start.attemptId });
+      const finish = await finishOnTimeout(start.attemptId);
       if (index === 4) {
         assert.equal(finish.outcome.correctCount, 1);
         const history = await post({ action: 'quiz-history-detail', attemptId: start.attemptId });
@@ -84,7 +89,7 @@ test('the imported bank serves all seven static lessons and preserves private an
         const firstIds = new Set(start.questions.map(({ id }: { id: string }) => id));
         const next = await post({ action: 'start', lessonId: lesson.id, requestId: 'math-repeat' });
         assert(next.questions.every(({ id }: { id: string }) => !firstIds.has(id)));
-        await post({ action: 'submit', attemptId: next.attemptId });
+        await finishOnTimeout(next.attemptId);
       }
     }
     const retained = await city.get();

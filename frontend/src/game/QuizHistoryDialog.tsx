@@ -1,11 +1,38 @@
 import { useEffect, useState } from 'react';
 import { BookOpenCheck, X } from 'lucide-react';
 import { timedQuizApi } from '../services/gameplayApi';
+import type { QuizAnswerDetail } from '../types/game';
 import type { StudentQuizHistory, StudentQuizHistoryDetail } from '../types/lessonCatalog';
 import { QuestionContent } from '../components/QuestionContent';
 import { Sprite } from './sprites';
 import { useDialogFocus } from './useDialogFocus';
 import './scene.css';
+
+const outcomeLabels = {
+  wrong: 'Sai', correct: 'Đúng', recovered: 'Đúng sau khi làm lại', skipped: 'Đã bỏ qua', unfinished: 'Chưa hoàn thành',
+};
+
+function HistoryAnswer({ answer, questionNumber }: { answer: QuizAnswerDetail; questionNumber: number }) {
+  const first = answer.firstSelectedIndex ?? answer.answerAttempts?.[0]?.selectedIndex;
+  const selected = answer.finalSelectedIndex ?? answer.selectedIndex;
+  const correct = answer.finalAnswerCorrect ?? answer.isCorrect;
+  const hadWrongAnswer = answer.firstAnswerCorrect === false || answer.answerAttempts?.some((attempt) => !attempt.correct);
+  const result = answer.status === 'skipped' ? 'skipped'
+    : answer.status === 'unanswered' || (!answer.status && selected == null && !correct) ? 'unfinished'
+      : correct ? (hadWrongAnswer ? 'recovered' : 'correct') : 'wrong';
+  const finalChoice = result !== 'skipped' && result !== 'unfinished' && selected != null ? answer.options[selected] : undefined;
+  const firstChoice = first != null && (first !== selected || !finalChoice) ? answer.options[first] : undefined;
+  return <section className="edu25d-history-answer" data-result={result} aria-label={`Câu ${questionNumber} · ${outcomeLabels[result]}`}>
+    <div className="edu25d-history-answer-heading">
+      <h4>Câu {questionNumber}</h4><span>{outcomeLabels[result]}</span>
+    </div>
+    <QuestionContent prompt={answer.prompt} blocks={answer.blocks} />
+    {firstChoice && <p>Lần đầu em chọn: {firstChoice}</p>}
+    {finalChoice && <p>Em đã chọn: {finalChoice}</p>}
+    <p>Đáp án đúng: {answer.options[answer.correctIndex]}</p>
+    {(result === 'wrong' || result === 'recovered') && answer.explanation && <p>Lời giải: {answer.explanation}</p>}
+  </section>;
+}
 
 export function QuizHistoryDialog({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<StudentQuizHistory[] | null>(null);
@@ -15,6 +42,11 @@ export function QuizHistoryDialog({ onClose }: { onClose: () => void }) {
   const [details, setDetails] = useState<StudentQuizHistoryDetail | null>(null);
   const [detailError, setDetailError] = useState('');
   const focus = useDialogFocus(true, onClose);
+  function openAttempt(id: string) {
+    setDetails(null);
+    setDetailError('');
+    setSelected(id);
+  }
   useEffect(() => {
     let live = true;
     setError('');
@@ -25,8 +57,6 @@ export function QuizHistoryDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!selected) return;
     let live = true;
-    setDetails(null);
-    setDetailError('');
     timedQuizApi.historyDetail(selected).then((detail) => { if (live) setDetails(detail); })
       .catch((cause: unknown) => { if (live) setDetailError(cause instanceof Error ? cause.message : 'Chưa tải được lượt làm.'); });
     return () => { live = false; };
@@ -41,11 +71,7 @@ export function QuizHistoryDialog({ onClose }: { onClose: () => void }) {
         <button type="button" className="edu25d-action" onClick={() => setSelected(null)}>Về danh sách</button>
         {detailError ? <p role="alert">{detailError}</p> : !details ? <p role="status">Đang tải lượt làm…</p> : <>
           <h3 className="font-bold">{details.zoneTitle}</h3>
-          {details.answers.map((answer, index) => <section key={answer.questionId} className="space-y-1 rounded-xl border border-emerald-100 p-3">
-            <h4 className="font-bold">Câu {index + 1}</h4>
-            <QuestionContent prompt={answer.prompt} blocks={answer.blocks} />
-            <p>Đáp án đúng: {answer.options[answer.correctIndex]}</p>
-          </section>)}
+          {details.answers.map((answer, index) => <HistoryAnswer key={answer.questionId} answer={answer} questionNumber={index + 1} />)}
         </>}
       </div> : error ? <div className="edu25d-message is-error"><p role="alert">{error}</p>
         <button type="button" className="edu25d-action" onClick={() => setRetry((count) => count + 1)}>Thử lại</button>
@@ -53,8 +79,8 @@ export function QuizHistoryDialog({ onClose }: { onClose: () => void }) {
         : <ul className="edu25d-history-list">
           {rows.map((row) => {
             const date = new Date(row.completedAt);
-            return <li key={row.id}>
-              <div><button type="button" className="font-bold underline" onClick={() => setSelected(row.id)}>{row.zoneTitle || 'Bài học EduCity'}</button><p>
+            return <li key={row.id} data-incomplete={row.correctCount < row.totalQuestions || undefined}>
+              <div><button type="button" className="font-bold underline" onClick={() => openAttempt(row.id)}>{row.zoneTitle || 'Bài học EduCity'}</button><p>
                 {Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()}>{date.toLocaleString('vi-VN')}</time>}
                 {row.questionSource === 'builtin' && ' · Luyện tập'}
               </p></div>

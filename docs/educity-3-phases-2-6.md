@@ -2,7 +2,7 @@
 
 ## Bản giao diện 2.5D
 
-Giao diện học sinh mặc định dùng bản đồ 2.5D. Trên màn hình Đảo của em, địa điểm học tập và ô xây dựng cùng tương tác trên một bản đồ. Thêm `?graphics=classic` để mở bố cục cũ trong cùng bản build. Menu tài khoản có liên kết tương ứng. Dashboard giáo viên giữ bố cục quản lý và dùng màu nhận diện mới.
+Giao diện học sinh dùng bản đồ 2.5D. Trên màn hình Đảo của em, học sinh chạm vào địa điểm để học hoặc vào ô đất để xây dựng. Dashboard giáo viên dùng bố cục quản lý.
 
 | Phase | Phạm vi |
 | --- | --- |
@@ -15,7 +15,7 @@ Giao diện học sinh mặc định dùng bản đồ 2.5D. Trên màn hình Đ
 ## Dữ liệu và phát hành
 
 - Danh mục lấy từ `lessons`. Bảy ID gốc được đọc với tên và cấu hình mặc định khi chưa có bản ghi tùy chỉnh. Giáo viên tạo bài mới được bổ sung quyền cấu hình chính bài đó. Ẩn bài giữ câu hỏi, lượt đang làm và lịch sử. Bài mới chưa có câu được gắn sẽ báo chưa có câu hỏi. Các bài gốc vẫn dùng bộ luyện tập dự phòng theo quy tắc hiện có.
-- Nạp cấu hình Firebase Preview độc lập theo hướng dẫn Phase 1. Đợi Firestore tạo xong composite index `quiz_attempts` gồm `studentId` tăng dần và `completedAt` giảm dần trước khi nghiệm thu lịch sử cá nhân. Tệp cấu hình nằm ở `backend/firestore.indexes.json`. Kiểm tra các index đang có của dự án trước khi dùng Firebase CLI. Có thể thêm riêng index này trong Firebase Console để giữ nguyên các index khác.
+- Nạp cấu hình Firebase Preview độc lập theo hướng dẫn Phase 1. Chỉ mục ghép `quiz_attempts` trong `backend/firestore.indexes.json` cho phép Firestore trả 30 lượt gần nhất ngay từ truy vấn. Nếu chỉ mục chưa sẵn sàng, máy chủ đọc các lượt của chính học sinh đang đăng nhập rồi sắp xếp và lấy 30 lượt gần nhất. Có thể thêm riêng chỉ mục trong Firebase Console.
 - Khởi chạy bản build mới cùng với Firestore rules tương ứng. Bản này kế thừa thay đổi phân quyền đọc hồ sơ thành phố từ bản sửa ổn định và giữ bản sửa Node ESM đã được kiểm chứng. Các thay đổi không yêu cầu backfill lượt làm, công trình, ví tài nguyên hay tài khoản.
 
 ## Kiểm thử

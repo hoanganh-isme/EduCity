@@ -6,7 +6,7 @@ import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebas
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import handler from '../api/gameplay';
 import { firebaseAdmin } from '../server/firebaseAdmin';
-import { defaultBoardTiles, noBoardEffect } from '../src/types/board';
+import { BOARD_LAYOUT_VERSION, defaultBoardTiles, noBoardEffect } from '../src/types/board';
 import { MATH_CURRICULUM } from '../src/types/mathBank';
 
 const projectId = 'demo-educity';
@@ -54,6 +54,11 @@ async function post(token: string, body: Record<string, unknown>, expected = 200
   const value = await response.json();
   assert.equal(response.status, expected, JSON.stringify(value));
   return value;
+}
+
+async function answerCorrectly(token: string, quiz: { attemptId: string; questions: { id: string }[] }) {
+  for (const { id } of quiz.questions) await post(token, { action: 'answer', attemptId: quiz.attemptId, questionId: id, choice: 0 });
+  return post(token, { action: 'submit', attemptId: quiz.attemptId });
 }
 
 async function listen(api: typeof server) {
@@ -161,7 +166,7 @@ test('server enforces staff settings scopes and exam precedence', async () => {
   assert.equal(listed[0].id, 'exam-1');
 });
 
-test('reload, skip and concurrent submits share one deadline and one reward', async () => {
+test('deferred questions survive reload and concurrent submits share one reward', async () => {
   const open = { action: 'start', lessonId: zone, examId: 'exam-1' };
   const [started, second] = await Promise.all([
     post(student.idToken, { ...open, requestId: 'start-1' }),
@@ -174,12 +179,23 @@ test('reload, skip and concurrent submits share one deadline and one reward', as
   await post(admin.idToken, { action: 'save-setting', scope: 'exam', id: 'exam-1', seconds: 75 });
   await post(other.idToken, { action: 'submit', attemptId }, 404);
   await post(student.idToken, { action: 'answer', attemptId, questionId: 'qa', choice: 0 });
-  await post(student.idToken, { action: 'answer', attemptId, questionId: 'qb', choice: 1 });
-  await post(student.idToken, { action: 'answer', attemptId, questionId: 'qb', choice: null });
-  await post(student.idToken, { action: 'answer', attemptId, questionId: 'qc', choice: null });
+  for (const questionId of ['qb', 'qc']) {
+    const firstWrong = await post(student.idToken, { action: 'answer', attemptId, questionId, choice: 1, round: 1 });
+    assert.equal(firstWrong.decisions[firstWrong.resumeIndex].freeHintUsed, true);
+    await post(student.idToken, { action: 'defer', attemptId, questionId }, 409);
+    await post(student.idToken, { action: 'answer', attemptId, questionId, choice: null }, 400);
+    await post(student.idToken, { action: 'advance', attemptId, questionId }, 409);
+    await post(student.idToken, { action: 'answer', attemptId, questionId, choice: 2, round: 2 });
+    await post(student.idToken, { action: 'defer', attemptId, questionId });
+  }
   const resumed = await post(student.idToken, { action: 'resume' });
   assert.equal(resumed.deadlineAt, started.deadlineAt);
-  assert.deepEqual(resumed.decisions.map((answer: { status: string }) => answer.status), ['answered', 'skipped', 'skipped']);
+  assert.equal(resumed.resumeIndex, 1);
+  assert(resumed.decisions[1].deferredAt && resumed.decisions[2].deferredAt);
+  await post(student.idToken, { action: 'submit', attemptId }, 409);
+  for (const questionId of ['qb', 'qc']) {
+    await post(student.idToken, { action: 'answer', attemptId, questionId, choice: 1, round: 3 });
+  }
   const [first, retry] = await Promise.all([
     post(student.idToken, { action: 'submit', attemptId }),
     post(student.idToken, { action: 'submit', attemptId }),
@@ -256,6 +272,43 @@ test('build, upgrade and board actions commit a retry only once', async () => {
   assert.equal(played.student.diceTurns, retried.student.diceTurns);
 });
 
+test('construction and upgrades require 30% green and blocked orders do not spend resources', async () => {
+  const account = await createAccount('build-threshold', 'student');
+  const ref = db.doc(`students/${account.localId}`);
+  const build = { action: 'city', kind: 'build', buildingType: 'eco-park' };
+  await ref.update({ coins: 100, greenIndex: 29, lastEnvironmentUpdateAt: Date.now(),
+    buildings: [{ plotId: 'plot-3', buildingType: 'eco-park', name: 'Công viên', level: 1, builtAt: Date.now() }] });
+  const before = (await ref.get()).data();
+  assert(before);
+
+  for (const currency of ['coins', 'diamonds']) {
+    const blocked = await post(account.idToken, { ...build, currency, plotId: 'plot-1', requestId: `blocked-${currency}` }, 409);
+    assert.match(blocked.error, /30% Xanh/);
+    const upgrade = await post(account.idToken, { action: 'city', kind: 'upgrade', plotId: 'plot-3',
+      expectedLevel: 1, currency, requestId: `blocked-upgrade-${currency}` }, 409);
+    assert.match(upgrade.error, /30% Xanh/);
+  }
+  assert.deepEqual((await ref.get()).data(), before);
+  assert((await ref.collection('city_history').get()).empty);
+
+  await ref.update({ greenIndex: 30, lastEnvironmentUpdateAt: Date.now() });
+  const order = { ...build, currency: 'coins', plotId: 'plot-1', requestId: 'build-at-30' };
+  const [accepted, retry] = await Promise.all([post(account.idToken, order), post(account.idToken, order)]);
+  const tier = accepted.construction.tiers['eco-park'][0];
+  assert.equal(accepted.queued, true);
+  assert.equal(retry.student.buildingJobs.length, 1);
+  assert.equal(retry.student.coins, before.coins - tier.coins);
+  const instant = await post(account.idToken, { ...build, currency: 'diamonds', plotId: 'plot-2', requestId: 'instant-at-30' });
+  assert.equal(instant.student.buildings.find(({ plotId }: { plotId: string }) => plotId === 'plot-2').level, 1);
+  assert.equal(instant.student.diamonds, before.diamonds - tier.diamonds);
+  await post(account.idToken, { action: 'city', kind: 'accelerate', jobId: retry.student.buildingJobs[0].id,
+    requestId: 'accelerate-below-30' }, 409);
+  await ref.update({ greenIndex: 30 });
+  const upgraded = await post(account.idToken, { action: 'city', kind: 'upgrade', plotId: 'plot-3',
+    expectedLevel: 1, currency: 'diamonds', requestId: 'upgrade-at-30' });
+  assert.equal(upgraded.student.buildings.find(({ plotId }: { plotId: string }) => plotId === 'plot-3').level, 2);
+});
+
 test('static math lessons exclude archived and pending-review questions', async () => {
   const oldLesson = db.doc('lessons/zone-lesson-6');
   const oldQuestion = db.doc('questions/old-lesson6');
@@ -268,7 +321,7 @@ test('static math lessons exclude archived and pending-review questions', async 
   assert.equal(review.title, 'Ôn tập tổng hợp');
   assert.deepEqual(review.questions.map(({ id }: { id: string }) => id).sort(), ['qa', 'qb', 'qc']);
   assert.equal('correctIndex' in review.questions[0], false);
-  await post(other.idToken, { action: 'submit', attemptId: review.attemptId });
+  await answerCorrectly(other.idToken, review);
 });
 
 test('pollution, item purchase and cleanup are atomic and have student history', async () => {
@@ -312,11 +365,28 @@ test('pollution, item purchase and cleanup are atomic and have student history',
   assert.deepEqual(Object.values(later.student.litter), [1]);
 });
 
+test('planting consumes one tree, preserves older plants and only accepts open planting plots', async () => {
+  const account = await createAccount('tree-plot-owner', 'student');
+  const city = db.doc(`students/${account.localId}`);
+  await city.update({ greenIndex: 27, lastEnvironmentUpdateAt: Date.now(), inventory: { tree: 2 }, plantedTrees: { [zone]: 2 } });
+  const plant = { action: 'city', kind: 'use-item', itemId: 'tree', zoneId: 'tree-plot-1', requestId: 'plant-first' };
+  await post(account.idToken, { ...plant, zoneId: 'plot-1', requestId: 'plant-build-plot' }, 409);
+  await Promise.all([post(account.idToken, plant), post(account.idToken, plant)]);
+  await post(account.idToken, { ...plant, requestId: 'plant-occupied' }, 409);
+  const snapshot = await city.get();
+  assert.equal(snapshot.get('greenIndex'), 32);
+  assert.equal(snapshot.get('inventory.tree'), 1);
+  assert.equal(snapshot.get('plantedTrees.tree-plot-1'), 1);
+  assert.equal(snapshot.get(`plantedTrees.${zone}`), 2);
+  assert.equal((await city.collection('city_history').get()).size, 1);
+});
+
 test('board challenge survives reload and pays only a correct answer once', async () => {
   await post(teacher.idToken, { action: 'save-board', scope: 'event', value: {} }, 403);
   await post(other.idToken, { action: 'board-preview' }, 403);
   const config = await post(admin.idToken, { action: 'board-preview' });
   await db.doc('game_settings/board').set({
+    layoutVersion: BOARD_LAYOUT_VERSION,
     ...config,
     tiles: defaultBoardTiles.map((tile) => ({ ...tile, kind: 'challenge' })),
     challenges: [{ id: 'fixture', prompt: 'Chọn cách tái chế.', situation: 'Phân loại rác.',
@@ -341,6 +411,47 @@ test('board challenge survives reload and pays only a correct answer once', asyn
   assert.equal((await ref.get()).get('coins'), coins + 30);
 });
 
+test('board layout replaces old tiles and a chance card pays or charges once across retries', async () => {
+  const account = await createAccount('board-chance', 'student');
+  const ref = db.doc(`students/${account.localId}`);
+  await ref.update({ coins: 120, boardPosition: 15 });
+  const board = db.doc('game_settings/board');
+  const previous = await board.get();
+  const oldQuestion = { id: 'legacy-card', prompt: 'Câu hỏi đã lưu', situation: 'Tình huống', options: ['A', 'B', 'C', 'D'],
+    active: true, correctIndex: 0, reward: noBoardEffect };
+  try {
+    await board.set({ tiles: defaultBoardTiles.slice(0, 16).map((tile) => ({ ...tile, title: 'Ô cũ' })), challenges: [oldQuestion] });
+    const progress = await post(account.idToken, { action: 'city', kind: 'progress' });
+    assert.equal(progress.boardTiles.length, 18);
+    assert.equal(progress.boardTiles[0].title, 'Xuất phát');
+    assert.equal(progress.student.boardPosition, 15);
+    const settings = await post(admin.idToken, { action: 'board-preview' });
+    assert(settings.challenges.some(({ id }: { id: string }) => id === oldQuestion.id));
+    assert(settings.challenges.some(({ kind }: { kind: string }) => kind === 'chance'));
+
+    await board.set({ ...settings, tiles: defaultBoardTiles.map((tile) => ({ ...tile, kind: 'chance' })),
+      challenges: [{ ...oldQuestion, kind: 'chance' }] });
+    const roll = (version: number) => post(account.idToken, { action: 'city', kind: 'roll', expectedBoardVersion: version, requestId: `chance-roll-${version}` });
+    const first = await roll(0);
+    assert.equal(first.student.boardChallenge.kind, 'chance');
+    assert(!('correctIndex' in first.student.boardChallenge));
+    const resumed = await post(account.idToken, { action: 'city', kind: 'progress' });
+    assert.deepEqual(resumed.student.boardChallenge, first.student.boardChallenge);
+    const wrong = { action: 'city', kind: 'board-answer', challengeId: first.student.boardChallenge.id, choice: 1, requestId: 'chance-wrong' };
+    const [paid, retry] = await Promise.all([post(account.idToken, wrong), post(account.idToken, wrong)]);
+    assert.deepEqual(paid.boardAnswer, retry.boardAnswer);
+    assert.equal(retry.student.coins, 70);
+    const second = await roll(1);
+    const correct = { ...wrong, challengeId: second.student.boardChallenge.id, choice: 0, requestId: 'chance-correct' };
+    await post(account.idToken, correct);
+    await post(account.idToken, correct);
+    assert.equal((await ref.get()).get('coins'), 170);
+  } finally {
+    if (previous.exists) await board.set(previous.data()!);
+    else await board.delete();
+  }
+});
+
 test('hint purchases survive reload, charge exactly once and keep first-answer analytics separate', async () => {
   await post(admin.idToken, { action: 'save-hints', freePerQuestion: 1, paidCost: 5, maxPaidQuestions: 2 });
   await post(teacher.idToken, { action: 'save-hints', freePerQuestion: 1, paidCost: 1, maxPaidQuestions: 2 }, 403);
@@ -354,14 +465,15 @@ test('hint purchases survive reload, charge exactly once and keep first-answer a
     post(student.idToken, { action: 'hint', attemptId, questionId, level }, expected);
   for (const [index, questionId] of ['qa', 'qb', 'qc'].entries()) {
     await decide(questionId, 1);
-    await hint(questionId, 1);
+    await hint(questionId, 2, 409);
     const resumed = await post(student.idToken, { action: 'resume' });
     assert.equal(resumed.resumeIndex, index);
     assert.equal(resumed.decisions[index].freeHintUsed, true);
     await decide(questionId, 1, 2);
     if (index === 2) {
       await hint(questionId, 2, 409);
-      await decide(questionId, null, 3);
+      await post(student.idToken, { action: 'defer', attemptId, questionId });
+      await decide(questionId, 1, 3);
     } else {
       const [purchased, retried] = await Promise.all([hint(questionId, 2), hint(questionId, 2)]);
       assert.equal(purchased.decisions[index].hintCost, 5);
@@ -385,7 +497,7 @@ test('hint purchases survive reload, charge exactly once and keep first-answer a
   assert.equal(qa.correctAfterSupport, 1);
   const fallbackReport = await post(teacher.idToken, { ...filter, examId: '', lessonId: 'zone-lesson-7' });
   assert.equal(fallbackReport.rows.length, 3);
-  assert(fallbackReport.rows.every((row: { firstResponses: number }) => row.firstResponses === 0));
+  assert(fallbackReport.rows.every((row: { firstResponses: number }) => row.firstResponses === 1));
 });
 
 test('teacher-created lessons appear on student maps and retain active assignments when hidden', async () => {
@@ -413,7 +525,7 @@ test('teacher-created lessons appear on student maps and retain active assignmen
   const first = await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-1' });
   assert.equal(first.questions.length, 10);
   assert.equal(first.title, draft.title);
-  await post(student.idToken, { action: 'submit', attemptId: first.attemptId });
+  await answerCorrectly(student.idToken, first);
   const next = await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-2' });
   const seen = new Set(first.questions.map(({ id }: { id: string }) => id));
   assert.equal(next.questions.filter(({ id }: { id: string }) => !seen.has(id)).length, 2);
@@ -422,9 +534,41 @@ test('teacher-created lessons appear on student maps and retain active assignmen
   assert(!visible.some((item: { id: string }) => item.id === lessonId));
   const resumed = await post(student.idToken, { action: 'resume' });
   assert.equal(resumed.title, draft.title);
-  await post(student.idToken, { action: 'submit', attemptId: next.attemptId });
+  await answerCorrectly(student.idToken, next);
   await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-hidden' }, 404);
   const history = await post(student.idToken, { action: 'quiz-history', studentId: other.localId });
   assert(history.some((row: { id: string }) => row.id === next.attemptId));
   assert(history.every((row: Record<string, unknown>) => !('studentId' in row) && !('answers' in row)));
+});
+
+test('quiz history falls back to the latest 30 own attempts when the composite index is missing', { skip: Boolean(artifactUrl) }, async (t) => {
+  const account = await createAccount('quiz-history-index', 'student');
+  const attempts = db.collection('quiz_attempts');
+  const seed = db.batch();
+  for (let i = 0; i < 32; i += 1) {
+    seed.set(attempts.doc(`history-index-${i}`), { studentId: account.localId, completedAt: i + 1, zoneTitle: 'Bài đã nộp', answers: [] });
+  }
+  seed.set(attempts.doc('history-index-missing-date'), { studentId: account.localId });
+  seed.set(attempts.doc('history-index-other'), { studentId: other.localId, completedAt: 100 });
+  await seed.commit();
+
+  const request = { action: 'quiz-history', studentId: other.localId };
+  const indexed = await post(account.idToken, request);
+  const ordered = attempts.where('studentId', '==', account.localId)
+    .select('zoneTitle', 'completedAt', 'correctCount', 'totalQuestions', 'coinsEarned', 'questionSource')
+    .orderBy('completedAt', 'desc').limit(30);
+  const originalGet = ordered.get;
+  let rejected = false;
+  t.mock.method(Object.getPrototypeOf(ordered) as Pick<typeof ordered, 'get'>, 'get', function (this: typeof ordered) {
+    if (!this.isEqual(ordered)) return originalGet.call(this);
+    rejected = true;
+    return Promise.reject(Object.assign(new Error('The query requires an index.'), { code: 9 }));
+  });
+
+  const fallback = await post(account.idToken, request);
+  assert(rejected);
+  assert.deepEqual(fallback, indexed);
+  assert.deepEqual(fallback.map((row: { completedAt: number }) => row.completedAt), Array.from({ length: 30 }, (_, i) => 32 - i));
+  assert(fallback.every((row: Record<string, unknown>) => !('studentId' in row) && !('answers' in row)));
+  await post(account.idToken, { action: 'quiz-history-detail', attemptId: 'history-index-other' }, 404);
 });

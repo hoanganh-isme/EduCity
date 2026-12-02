@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { boardApi, environmentApi } from '../services/gameplayApi';
-import { boardKinds, noBoardEffect, type BoardEffect, type BoardEvent, type BoardKind, type BoardSettings, type BoardTile, type ChallengeSetting } from '../types/board';
+import { CHANCE_LOSS_COINS, CHANCE_WIN_COINS, boardKinds, noBoardEffect, type BoardEffect, type BoardEvent, type BoardKind, type BoardSettings, type BoardTile, type ChallengeSetting } from '../types/board';
 import type { ShopItem } from '../types/environment';
 import { citySettingButton as button, citySettingInput as field } from './CitySettingsPanel';
 
@@ -11,12 +11,16 @@ const newEvent: BoardEvent = { id: '', title: '', active: true, ...noBoardEffect
 
 function EffectFields({ value, onChange, shop }: { value: BoardEffect; onChange: (effect: BoardEffect) => void; shop: ShopItem[] }) {
   return <div className="grid gap-2 sm:grid-cols-2">
-    {([['coins', 'Xu', 0, 10_000], ['diamonds', 'Kim cương', 0, 500], ['greenDelta', 'Thay đổi điểm Xanh', -100, 100]] as const)
+    {([['coins', 'Xu', 0, 10_000], ['diamonds', 'Kim cương', 0, 500], ['energy', 'Năng lượng', 0, 100],
+      ['greenDelta', 'Thay đổi điểm Xanh', -100, 100], ['greenMin', 'Phục hồi tối thiểu (% Xanh)', 0, 100]] as const)
       .map(([key, label, min, max]) => <label key={key}>{label}<input type="number" className={field} min={min} max={max}
-        required value={value[key]} onChange={(event) => onChange({ ...value, [key]: event.target.valueAsNumber })} /></label>)}
-    <label>Vật phẩm<select className={field} value={value.itemId} onChange={(event) => onChange({ ...value, itemId: event.target.value })}>
+        required value={value[key] ?? 0} onChange={(event) => onChange({ ...value, [key]: event.target.valueAsNumber })} /></label>)}
+    <label>Vật phẩm<select className={field} value={value.itemId}
+      onChange={(event) => onChange({ ...value, itemId: event.target.value, itemCount: value.itemCount || 1 })}>
       <option value="">Không có</option>{shop.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>
+    {value.itemId && <label>Số vật phẩm<input className={field} type="number" min={1} max={20} required value={value.itemCount ?? 1}
+      onChange={(event) => onChange({ ...value, itemCount: event.target.valueAsNumber })} /></label>}
   </div>;
 }
 
@@ -80,10 +84,12 @@ export function BoardSettingsPanel() {
           </select></label>
           <label>Tên ô<input className={field} required maxLength={80} value={tile.title}
             onChange={(e) => setTile({ ...tile, title: e.target.value })} /></label>
+          <label>Mô tả ô<textarea className={field} maxLength={600} value={tile.description ?? ''}
+            onChange={(e) => setTile({ ...tile, description: e.target.value })} /></label>
           <label>Loại ô<select className={field} value={tile.kind} onChange={(e) => setTile({ ...tile, kind: e.target.value as BoardKind })}>
             {Object.entries(boardKinds).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
           </select></label>
-          {tile.kind !== 'challenge' && <EffectFields value={tile} shop={shop} onChange={(value) => setTile({ ...tile, ...value })} />}
+          {!['start', 'challenge', 'chance'].includes(tile.kind) && <EffectFields value={tile} shop={shop} onChange={(value) => setTile({ ...tile, ...value })} />}
         </>}
         {tab === 'challenge' && <>
           <label>Thử thách<select className={field} value={challengeId} onChange={(e) => {
@@ -94,6 +100,10 @@ export function BoardSettingsPanel() {
           </select></label>
           <label>Mã thử thách<input required pattern="[A-Za-z0-9_-]+" maxLength={40} readOnly={!!challengeId}
             className={field} value={challenge.id} onChange={(e) => setChallenge({ ...challenge, id: e.target.value })} /></label>
+          <label>Nhóm câu hỏi<select className={field} value={challenge.kind ?? 'challenge'}
+            onChange={(e) => setChallenge({ ...challenge, kind: e.target.value === 'chance' ? 'chance' : 'challenge' })}>
+            <option value="challenge">Thử thách môi trường</option><option value="chance">Thẻ Cơ hội</option>
+          </select></label>
           <label>Tình huống<textarea required maxLength={600} className={field} value={challenge.situation}
             onChange={(e) => setChallenge({ ...challenge, situation: e.target.value })} /></label>
           <label>Câu hỏi<input required maxLength={500} className={field} value={challenge.prompt}
@@ -105,7 +115,8 @@ export function BoardSettingsPanel() {
               onChange={(e) => setChallenge({ ...challenge, options: challenge.options.map((value, index) => index === i ? e.target.value : value) })} />
           </label>)}
           <label className="flex gap-2"><input type="checkbox" checked={challenge.active} onChange={(e) => setChallenge({ ...challenge, active: e.target.checked })} /> Đang hoạt động</label>
-          <EffectFields shop={shop} value={challenge.reward} onChange={(reward) => setChallenge({ ...challenge, reward })} />
+          {challenge.kind === 'chance' ? <p>Đúng +{CHANCE_WIN_COINS} xu · Sai −{CHANCE_LOSS_COINS} xu</p>
+            : <EffectFields shop={shop} value={challenge.reward} onChange={(reward) => setChallenge({ ...challenge, reward })} />}
         </>}
         {tab === 'event' && <>
           <label>Sự kiện<select className={field} value={eventId} onChange={(e) => {

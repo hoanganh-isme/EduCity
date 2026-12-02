@@ -56,7 +56,7 @@ export interface StudentProfile {
   coins: number;
   /** Số kim cương dùng để nâng cấp nhanh hoặc nhận thưởng Board Game */
   diamonds?: number;
-  /** Năng lượng hiện tại (tối đa 10 câu/lượt trải nghiệm; 0 = cần nghỉ ngơi) */
+  /** Năng lượng tích lũy từ Board Game */
   energy?: number;
   maxEnergy?: number;
   /** Chỉ số môi trường xanh (0 - 100). Nếu < 50 sẽ bị trừ xu bảo trì môi trường */

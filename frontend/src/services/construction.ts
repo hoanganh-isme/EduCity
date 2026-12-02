@@ -1,4 +1,4 @@
-import { BUILDING_CATALOG, GAME_RULES, ISLAND_PLOTS } from '../constants/gameConfig.js';
+import { BUILD_GREEN_REQUIREMENT, BUILDING_CATALOG, GAME_RULES, ISLAND_PLOTS } from '../constants/gameConfig.js';
 import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld.js';
 import { greenStatusPatch } from '../types/environment.js';
 import type { StudentProfile } from '../types/game.js';
@@ -49,6 +49,9 @@ export function orderConstruction(
   if ((prior?.level ?? 0) !== expectedLevel || (prior && prior.buildingType !== buildingType)) {
     throw new Error('Cấp công trình đã thay đổi. Hãy tải lại thành phố.');
   }
+  if (student.greenIndex < GAME_RULES.MIN_GREEN_TO_BUILD) {
+    throw new Error(BUILD_GREEN_REQUIREMENT);
+  }
   const tier = settings.tiers[buildingType]?.[expectedLevel];
   if (!tier) throw new Error('Công trình đã đạt cấp tối đa.');
   const job = {
@@ -63,6 +66,7 @@ export function orderConstruction(
 
 export function accelerateConstruction(student: StudentProfile, settings: ConstructionSettings, jobId: string, now: number) {
   if (!settings.earlyCompletion) throw new Error('Quản trị viên đã tắt hoàn thành sớm.');
+  if (student.greenIndex < GAME_RULES.MIN_GREEN_TO_BUILD) throw new Error(BUILD_GREEN_REQUIREMENT);
   const job = student.buildingJobs?.find(({ id }) => id === jobId);
   if (!job) throw new Error('Công trình đã hoàn thành hoặc không còn thi công.');
   const updated = applyCompletedJob(spend(student, 'diamonds', accelerationCost(job, now)), job, now, now);
