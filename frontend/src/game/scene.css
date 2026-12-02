@@ -98,6 +98,7 @@
 .edu25d-environment-warning svg { flex-shrink: 0; }
 .edu25d-environment-warning button { margin-left: auto; display: flex; align-items: center; white-space: nowrap; border-radius: 9px; background: #fffdf1; padding: 6px 8px; }
 
+.edu25d-camera-shell { position: relative; isolation: isolate; }
 .edu25d-camera {
   position: relative; overflow: hidden; isolation: isolate; margin: 0; aspect-ratio: 1200/735;
   background: linear-gradient(#5ecdf0, #c6f3e6 30%, #b6e17a 40%, #8dcc5c);
@@ -162,7 +163,7 @@
 .edu25d-site.is-complete .edu25d-sign { background: #e4f8c0; border-color: #b5e37b; }
 .edu25d-plaza { --site-width: 176px; }
 .edu25d-plaza > .edu25d-sign { background: #fff2cc; border-color: #ffdd86; }
-.edu25d-plot { min-height: 46px; }
+.edu25d-plot { --site-width: 84px; min-height: 46px; }
 .edu25d-plot .edu25d-sign { padding: 2px 5px; font-size: 12px; background: #fff5d5; border-color: #f3db9b; }
 .edu25d-plot > .edu25d-plot-art.edu25d-level-3 { transform: scale(1.12); }
 .edu25d-plot-empty {
@@ -179,11 +180,14 @@
 .edu25d-progress-track { height: 5px; border-radius: 100px; background: #ead7a3; overflow: hidden; }
 .edu25d-progress-track > span { display: block; height: 100%; background: #d48826; transition: width .2s; }
 .edu25d-litter, .edu25d-grown { position: absolute; pointer-events: none; }
-.edu25d-litter { z-index: 4; left: 54px; top: -43px; width: 45px; display: grid; justify-items: center; }
+.edu25d-litter {
+  z-index: 4; width: 60px; padding: 0 9px; display: grid; justify-items: center;
+  transform: translate(-50%, -90%);
+}
 .edu25d-litter span { margin-top: -8px; border-radius: 999px; padding: 0 4px; color: #76412d; background: #fff6e4; font-size: 12px; font-weight: 900; white-space: nowrap; }
-button.edu25d-litter { pointer-events: auto; width: 64px; padding: 0 9px; }
+button.edu25d-litter { pointer-events: auto; }
 button.edu25d-litter:hover span, button.edu25d-litter:focus-visible span { background: #ffe4a3; }
-.edu25d-grown { z-index: 1; left: -90px; top: -66px; width: 55px; }
+.edu25d-grown { z-index: 1; width: 42px; transform: translate(-50%, -88%); }
 .edu25d-effect { position: absolute; pointer-events: none; width: 1px; height: 1px; }
 .edu25d-effect img { position: absolute; width: 69px; max-width: none; left: -34px; bottom: 13px; animation: edu25d-emerge 1.5s both; }
 .edu25d-effect--clean img { animation: edu25d-sweep 1.35s both; }
@@ -365,6 +369,7 @@ button.edu25d-litter:hover span, button.edu25d-litter:focus-visible span { backg
 .edu25d-map-toast { position: fixed; z-index: 45; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 8px 16px; border-radius: 12px; background: #1d694c; color: #fff; font-weight: 750; }
 .edu25d-brand .edu25d-preview-badge { max-width: 125px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .edu25d-litter .edu25d-litter-extra, .edu25d-grown-extra { position: absolute; left: 53%; bottom: 12%; width: 72%; transform: rotate(12deg); }
+.edu25d-litter .edu25d-litter-extra { width: 47%; }
 .edu25d-litter > span { z-index: 1; }
 .edu25d-grown-extra { left: -39%; bottom: 0; width: 75%; }
 .edu25d-board-bridge { position: absolute; width: 20%; left: 1%; top: 6%; filter: drop-shadow(3px 5px 3px #22533c45); }
@@ -522,7 +527,7 @@ button.edu25d-litter:hover span, button.edu25d-litter:focus-visible span { backg
   .edu25d-mission b { font-size: 10px; }
   .edu25d-mission progress { width: 57px; height: 5px; }
   .edu25d-camera { min-height: 205px; }
-  .edu25d-camera-tools { right: 6px; bottom: 5px; padding: 2px; gap: 0; border-radius: 10px; }
+  .edu25d-camera-tools { position: static; width: max-content; margin: 10px 0 0 auto; padding: 2px; gap: 0; border-radius: 10px; }
   .edu25d-camera-tools button { width: 36px; height: 36px; }
   .edu25d-camera-tools svg { width: 16px; height: 16px; }
   .edu25d-board-header { padding: 9px 9px; gap: 5px; }
