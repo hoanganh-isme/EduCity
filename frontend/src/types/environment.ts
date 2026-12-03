@@ -39,11 +39,13 @@ export const defaultEnvironment: EnvironmentSettings = {
   maxLitterPerZone: 12,
 };
 
+export const DEFAULT_PLANT_GREEN_GAIN = 5;
+
 export const defaultShop: ShopItem[] = [
   { id: 'broom', name: 'Chổi quét rác', kind: 'cleanup', coins: 100, diamonds: 2, greenGain: 5, cleanupUnits: 1, active: true },
   { id: 'cleanup-kit', name: 'Bộ dụng cụ nhặt rác', kind: 'cleanup', coins: 250, diamonds: 5, greenGain: 10, cleanupUnits: 3, active: true },
   { id: 'truck', name: 'Xe thu gom rác', kind: 'cleanup', coins: 500, diamonds: 10, greenGain: 15, cleanupUnits: 6, active: true },
-  { id: 'tree', name: 'Cây xanh', kind: 'plant', coins: 150, diamonds: 3, greenGain: 5, cleanupUnits: 0, active: true },
+  { id: 'tree', name: 'Cây xanh', kind: 'plant', coins: 150, diamonds: 3, greenGain: DEFAULT_PLANT_GREEN_GAIN, cleanupUnits: 0, active: true },
 ];
 
 export const clampGreen = (value: number) => Math.max(0, Math.min(100, value));

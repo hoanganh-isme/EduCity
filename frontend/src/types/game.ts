@@ -151,7 +151,6 @@ export interface QuizOutcome {
   coinsEarned: number;
   environmentPenaltyCoins: number;
   diceTurnsEarned: number;
-  greenDelta: number;
   scoreEarned: number;
 }
 

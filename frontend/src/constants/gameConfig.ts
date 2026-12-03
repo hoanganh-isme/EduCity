@@ -3,7 +3,6 @@ import type { BuildingCatalogItem, LessonTopic, QuestionZone } from '../types/ga
 /** Hằng số luật chơi cốt lõi của MATHZONE */
 export const GAME_RULES = {
   QUESTIONS_PER_SESSION: 10,
-  QUIZ_COMPLETION_GREEN_BONUS: 2,
   COINS_PER_CORRECT: 10, // Đúng 1 câu = +10 xu
   GREEN_THRESHOLD: 50, // Chỉ số môi trường < 50 bị trừ xu
   MIN_GREEN_TO_BUILD: 30,

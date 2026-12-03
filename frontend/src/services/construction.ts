@@ -1,5 +1,5 @@
 import { BUILD_GREEN_REQUIREMENT, BUILDING_CATALOG, GAME_RULES, ISLAND_PLOTS } from '../constants/gameConfig.js';
-import { accelerationCost, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld.js';
+import { accelerationCost, constructionGreenDelta, type BuildingJob, type ConstructionSettings, type Currency } from '../types/cityWorld.js';
 import { greenStatusPatch } from '../types/environment.js';
 import type { StudentProfile } from '../types/game.js';
 
@@ -17,7 +17,7 @@ function applyCompletedJob(student: StudentProfile, job: BuildingJob, completedA
       : [...student.buildings, upgraded],
     cityScore: (student.cityScore ?? 0) + job.score,
     competitionScore: student.competitionScore + job.score,
-    ...greenStatusPatch(student, job.greenDelta, now),
+    ...greenStatusPatch(student, constructionGreenDelta(job.greenDelta, job.targetLevel), now),
   };
 }
 
@@ -56,7 +56,7 @@ export function orderConstruction(
   if (!tier) throw new Error('Công trình đã đạt cấp tối đa.');
   const job = {
     id, plotId, buildingType, targetLevel: expectedLevel + 1, startedAt: now,
-    finishesAt: now + tier.seconds * 1000, score: tier.score, greenDelta: tier.greenDelta,
+    finishesAt: now + tier.seconds * 1000, score: tier.score, greenDelta: constructionGreenDelta(tier.greenDelta, expectedLevel + 1),
     diamondBase: tier.diamonds,
   };
   const paid = spend(student, currency, tier[currency]);

@@ -90,12 +90,14 @@ test('energy recovers offline, keeps partial progress and stops at capacity', ()
   assert.equal(energyPatch(full, -1, now + 25 * 60 * 60_000, settings).energyUpdatedAt, now + 25 * 60 * 60_000);
 });
 
-test('completed quizzes grant green even with a low score and respect the city limit', () => {
-  assert.equal(computeQuizOutcome(1, 10, 60).greenDelta, 2);
-  assert.equal(computeQuizOutcome(7, 10, 60).greenDelta, 5);
-  assert.equal(computeQuizOutcome(7, 10, 99).greenDelta, 1);
-  assert.equal(computeQuizOutcome(7, 10, 100).greenDelta, 0);
-  assert.equal(computeQuizOutcome(1, 10, 60, 1, false).greenDelta, -5);
+test('quiz results can grant coins and learning score without changing city green', () => {
+  const student = { ...city, greenIndex: 49, litter: { 'zone-lesson-1': 2 } };
+  const outcome = computeQuizOutcome(10, 10, student.greenIndex);
+  const updated = { ...student, ...quizStudentPatch(student, outcome, 'zone-lesson-1') };
+  assert.equal(updated.greenIndex, 49);
+  assert.deepEqual(updated.litter, student.litter);
+  assert.equal(updated.coins, 185);
+  assert.equal(updated.learningScore, 175);
 });
 
 test('the 18 default board tiles apply their published rewards and restoration levels', () => {
@@ -182,6 +184,12 @@ test('diamond construction completes immediately and acceleration charges for re
   const done = accelerateConstruction(started.student, defaultConstruction, 'job', 31_000);
   assert.equal(done.diamonds, 4);
   assert.equal(done.greenIndex, 57);
+  const upgrade = orderConstruction(done, defaultConstruction, { ...order, expectedLevel: 1, currency: 'diamonds' }, 32_000);
+  assert.equal(upgrade.student.greenIndex, 55);
+  const queued = orderConstruction(done, defaultConstruction, { ...order, expectedLevel: 1 }, 32_000).student;
+  const [job] = queued.buildingJobs!;
+  const legacyJob = { ...queued, buildingJobs: [{ ...job, greenDelta: 2 }] };
+  assert.equal(settleConstruction(legacyJob, job.finishesAt).greenIndex, 55);
 });
 
 test('offline pollution is capped, consumed once, and cleanup consumes one purchased item', () => {
@@ -222,6 +230,4 @@ test('cleanup requires enough power, clears the pile, and restarts pollution aft
   assert.equal(nextCycle.litter?.[zone], 1);
   assert.deepEqual(settleEnvironment({ ...heavy, greenIndex: 100 }, config, 120_000).litter, {});
   assert.deepEqual(settleEnvironment(wholeIsland, { ...config, greenLoss: 0 }, 119_999).litter, {});
-  const quizReward = computeQuizOutcome(3, 3, 98);
-  assert.deepEqual(quizStudentPatch({ ...heavy, greenIndex: 98 }, quizReward, zone, 120_000).litter, {});
 });

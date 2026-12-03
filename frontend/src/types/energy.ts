@@ -1,13 +1,13 @@
 export interface EnergySettings {
   capacity: number;
-  costPerQuestion: number;
+  costPerQuiz: number;
   recoveryAmount: number;
   recoveryMinutes: number;
 }
 
 export const defaultEnergySettings: EnergySettings = {
   capacity: 20,
-  costPerQuestion: 5,
+  costPerQuiz: 5,
   recoveryAmount: 2,
   recoveryMinutes: 10,
 };

@@ -79,7 +79,7 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       assert.equal(await page.getByRole('button', { name: /Bỏ qua|Làm lại sau|Mua gợi ý/ }).count(), 0);
       await page.reload();
       await page.getByText('Gợi ý: Hãy đọc lại các điều kiện.').waitFor();
-      assert.equal((await db.doc(`students/${uid}`).get()).get('energy'), 10);
+      assert.equal((await db.doc(`students/${uid}`).get()).get('energy'), 15);
       assert.equal((await pointer.get()).get('deadlineAt'), before);
       await page.getByRole('button', { name: 'C. Phương án C' }).click();
       await page.getByRole('button', { name: 'Trả lời lại' }).click();
@@ -116,7 +116,6 @@ test('mobile account and gameplay flows work with Firebase Auth and Firestore', 
       await page.getByRole('heading', { name: /Đã nộp bài · 2\/2/ }).waitFor();
       await page.getByRole('button', { name: 'Về bản đồ thành phố' }).click();
       await db.doc('game_settings/quiz_timing').update({ defaultSeconds: 10 });
-      await db.doc(`students/${uid}`).update({ energyUpdatedAt: Date.now() - 50 * 60_000 });
       await page.getByRole('button', { name: /TÌM THÀNH PHẦN/ }).click();
       await page.getByRole('group', { name: 'Năng lượng 10/20' }).waitFor();
       await page.getByRole('button', { name: 'Bắt đầu hoặc tiếp tục' }).click();

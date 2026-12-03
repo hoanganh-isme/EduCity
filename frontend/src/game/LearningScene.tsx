@@ -166,7 +166,7 @@ export function LearningScene({ student, zones, visit, rank, activeLessonId, cit
     </div>}
     {!visit && (dirty || buildLocked) && <div role="status" className="edu25d-environment-warning">
       <CircleAlert size={20} />
-      <span>{buildLocked ? BUILD_GREEN_REQUIREMENT : 'Chỉ số Xanh thấp. Dọn rác hoặc trồng cây để phục hồi thành phố.'}</span>
+      <span>{buildLocked ? `${BUILD_GREEN_REQUIREMENT} Trồng cây hoặc dọn rác để phục hồi.` : 'Chỉ số Xanh thấp. Trồng cây hoặc dọn rác để phục hồi.'}</span>
       <button type="button" onClick={() => onCleanup()}>Mở túi đồ <ChevronRight size={15} /></button>
     </div>}
     <WorldCamera key={districtIndex}>

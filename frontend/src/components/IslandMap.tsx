@@ -157,7 +157,7 @@ export function IslandMap({
               <LockKeyhole size={19} className="shrink-0" aria-hidden="true" />
               <div>
                 <p className="font-extrabold">{BUILD_GREEN_REQUIREMENT}</p>
-                <p className="mt-1">Thành phố của em đang có {greenIndex}% Xanh. Em có thể làm bài, dọn rác hoặc trồng cây để phục hồi.</p>
+                <p className="mt-1">Thành phố của em đang có {greenIndex}% Xanh. Em có thể trồng cây hoặc dọn rác để phục hồi.</p>
               </div>
             </div>}
 

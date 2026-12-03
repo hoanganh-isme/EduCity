@@ -1,7 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { BUILDING_CATALOG } from '../src/constants/gameConfig.js';
-import { defaultConstruction, type BuildTier, type ConstructionSettings } from '../src/types/cityWorld.js';
-import { defaultEnvironment, defaultShop, type EnvironmentSettings, type ShopItem } from '../src/types/environment.js';
+import { constructionGreenDelta, defaultConstruction, type BuildTier, type ConstructionSettings } from '../src/types/cityWorld.js';
+import { DEFAULT_PLANT_GREEN_GAIN, defaultEnvironment, defaultShop, type EnvironmentSettings, type ShopItem } from '../src/types/environment.js';
 import { defaultEnergySettings, MAX_ENERGY_CAPACITY, MAX_ENERGY_RECOVERY_MINUTES, type EnergySettings } from '../src/types/energy.js';
 import { documentId, RequestError } from './quizRules.js';
 
@@ -19,12 +19,12 @@ export function integer(value: unknown, min: number, max: number) {
 
 export function readEnergySettings(data?: Record<string, unknown>): EnergySettings {
   const value = (key: keyof EnergySettings, max: number) => {
-    const raw = data?.[key];
+    const raw = data?.[key] ?? (key === 'costPerQuiz' ? data?.costPerQuestion : undefined);
     return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= max
       ? raw : Math.min(defaultEnergySettings[key], max);
   };
   const capacity = value('capacity', MAX_ENERGY_CAPACITY);
-  return { capacity, costPerQuestion: value('costPerQuestion', capacity), recoveryAmount: value('recoveryAmount', capacity),
+  return { capacity, costPerQuiz: value('costPerQuiz', capacity), recoveryAmount: value('recoveryAmount', capacity),
     recoveryMinutes: value('recoveryMinutes', MAX_ENERGY_RECOVERY_MINUTES) };
 }
 
@@ -32,7 +32,7 @@ export async function saveEnergySettings(db: Firestore, input: Record<string, un
   const capacity = integer(input.capacity, 1, MAX_ENERGY_CAPACITY);
   const settings: EnergySettings = {
     capacity,
-    costPerQuestion: integer(input.costPerQuestion, 1, capacity),
+    costPerQuiz: integer(input.costPerQuiz, 1, capacity),
     recoveryAmount: integer(input.recoveryAmount, 1, capacity),
     recoveryMinutes: integer(input.recoveryMinutes, 1, MAX_ENERGY_RECOVERY_MINUTES),
   };
@@ -43,7 +43,9 @@ export async function saveEnergySettings(db: Firestore, input: Record<string, un
 export function readConstruction(raw?: Partial<ConstructionSettings>): ConstructionSettings {
   return {
     earlyCompletion: raw?.earlyCompletion ?? defaultConstruction.earlyCompletion,
-    tiers: { ...defaultConstruction.tiers, ...raw?.tiers },
+    tiers: Object.fromEntries(Object.entries({ ...defaultConstruction.tiers, ...raw?.tiers }).map(([type, tiers]) => [
+      type, tiers.map((tier, index) => ({ ...tier, greenDelta: constructionGreenDelta(tier.greenDelta, index + 1) })),
+    ])),
   };
 }
 
@@ -57,12 +59,12 @@ export async function saveConstruction(db: Firestore, input: Record<string, unkn
     if (typeof buildingType !== 'string' || !BUILDING_CATALOG.some(({ type }) => type === buildingType)) {
       throw new RequestError(400, 'Loại công trình không hợp lệ.');
     }
+    const index = integer(level, 1, 3) - 1;
     const tier: BuildTier = {
       coins: integer(input.coins, 1, 100_000), diamonds: integer(input.diamonds, 1, 1000),
       seconds: integer(input.seconds, 1, 604_800), score: integer(input.score, 0, 10_000),
-      greenDelta: integer(input.greenDelta, -100, 100),
+      greenDelta: integer(input.greenDelta, -100, index === 0 ? 0 : -1),
     };
-    const index = integer(level, 1, 3) - 1;
     settings.tiers[buildingType] = settings.tiers[buildingType].map((item, i) => i === index ? tier : item);
     tx.set(ref, settings);
     return settings;
@@ -75,7 +77,9 @@ export function readEnvironment(data?: Partial<EnvironmentSettings>): Environmen
 
 export function readShop(data?: { items?: ShopItem[] }) {
   const items = new Map(defaultShop.map((item) => [item.id, item]));
-  for (const item of data?.items ?? []) items.set(item.id, item);
+  for (const item of data?.items ?? []) {
+    items.set(item.id, item.kind === 'plant' && !(item.greenGain > 0) ? { ...item, greenGain: DEFAULT_PLANT_GREEN_GAIN } : item);
+  }
   return [...items.values()];
 }
 

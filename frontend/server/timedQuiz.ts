@@ -94,7 +94,7 @@ async function finalize(
   const zone = sessionLesson(session);
   const answers = gradeQuiz(session.questions, session.decisions);
   const outcome = computeQuizOutcome(answers.filter((answer) => answer.isCorrect).length, answers.length, student.greenIndex,
-    answers.filter((answer) => answer.firstAnswerCorrect).length, quizResumeIndex(session.decisions) === session.questions.length);
+    answers.filter((answer) => answer.firstAnswerCorrect).length);
   const completedAt = Math.min(now, session.deadlineAt);
   const durationSeconds = Math.max(0, Math.floor((completedAt - session.startedAt) / 1000));
   const completionReason = now >= session.deadlineAt ? 'timeout' : 'submitted';
@@ -115,7 +115,7 @@ async function finalize(
     coinsEarned: outcome.coinsEarned, scoreEarned: outcome.scoreEarned, diceTurnsEarned: outcome.diceTurnsEarned,
   };
   tx.create(db.doc(`quiz_attempts/${id}`), attempt);
-  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId, now, session.curriculumVersion),
+  tx.update(studentRef, { ...quizStudentPatch(student, outcome, session.lessonId, session.curriculumVersion),
     updatedAt: Math.max(now, (student.updatedAt ?? 0) + 1) });
   tx.update(db.doc(sessionPath(id)), { status: 'completed', completedAt, durationSeconds, result });
   if (pointer.get('sessionId') === id) tx.update(pointer.ref, { deadlineAt: FieldValue.delete() });
@@ -229,7 +229,7 @@ export async function startQuiz(db: Firestore, uid: string, input: Record<string
     const energySettings = readEnergySettings(energyDoc.data());
     const chargedStudent = settleEnergy(student, startedAt, energySettings);
     const available = chargedStudent.energy ?? energySettings.capacity;
-    const cost = Math.min(energySettings.capacity, questions.length * energySettings.costPerQuestion);
+    const cost = energySettings.costPerQuiz;
     if (available < cost) {
       throw new RequestError(409, `Bài này cần ${cost} năng lượng. Em đang có ${available}/${energySettings.capacity}. Hãy nghỉ một chút để hồi đủ năng lượng.`);
     }

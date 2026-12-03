@@ -8,7 +8,7 @@ const tierFields: { key: keyof BuildTier; label: string; min: number; max: numbe
   { key: 'diamonds', label: 'Giá kim cương', min: 1, max: 1000 },
   { key: 'seconds', label: 'Thời gian khi dùng xu (giây)', min: 1, max: 604_800 },
   { key: 'score', label: 'Điểm Đồ Sộ khi hoàn thành', min: 0, max: 10_000 },
-  { key: 'greenDelta', label: 'Thay đổi điểm Xanh khi hoàn thành', min: -100, max: 100 },
+  { key: 'greenDelta', label: 'Điểm Xanh bị trừ khi hoàn thành (số âm)', min: -100, max: 0 },
 ];
 
 export const citySettingInput = 'mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2 text-sm';
@@ -66,7 +66,7 @@ export function CitySettingsPanel() {
             {[1, 2, 3].map((item) => <option key={item} value={item}>Lv.{item}</option>)}
           </select></label>
           {tierFields.map(({ key, label, min, max }) => <label key={key}>{label}
-            <input className={citySettingInput} required type="number" min={min} max={max} value={tier[key]}
+            <input className={citySettingInput} required type="number" min={min} max={key === 'greenDelta' && level > 1 ? -1 : max} value={tier[key]}
               onChange={(event) => setTier({ ...tier, [key]: event.target.valueAsNumber })} /></label>)}
         </div>
         <label className="flex items-center gap-2"><input type="checkbox" checked={earlyCompletion}

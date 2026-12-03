@@ -37,7 +37,7 @@ export function EnergySettingsPanel() {
 
   const fields = [
     ['capacity', 'Năng lượng mặc định và tối đa', MAX_ENERGY_CAPACITY],
-    ['costPerQuestion', 'Năng lượng tốn mỗi câu', settings?.capacity || MAX_ENERGY_CAPACITY],
+    ['costPerQuiz', 'Năng lượng tốn mỗi bài', settings?.capacity || MAX_ENERGY_CAPACITY],
     ['recoveryAmount', 'Năng lượng hồi mỗi lần', settings?.capacity || MAX_ENERGY_CAPACITY],
     ['recoveryMinutes', 'Thời gian hồi (phút)', MAX_ENERGY_RECOVERY_MINUTES],
   ] as const;
@@ -54,7 +54,7 @@ export function EnergySettingsPanel() {
             }} />
         </label>)}
       </div>
-      <p className="text-slate-600">Mỗi bài trừ tối đa một thanh năng lượng. Quy định mới áp dụng khi học sinh bắt đầu bài mới.</p>
+      <p className="text-slate-600">Năng lượng được trừ một lần khi bắt đầu bài mới.</p>
       <button type="submit" className={button} disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu năng lượng'}</button>
     </form> : !error && <p role="status" className="text-sm text-slate-600">Đang tải cấu hình năng lượng…</p>}
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}

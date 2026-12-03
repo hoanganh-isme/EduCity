@@ -292,7 +292,7 @@ export default function App() {
 
   const handleQuizFinished = useCallback((outcome: QuizOutcome, lessonId: string) => {
     if (isTeacherPreview) {
-      setPreviewStudent((prev) => prev ? { ...prev, ...quizStudentPatch(prev, outcome, lessonId, Date.now(), MATH_CURRICULUM) } : prev);
+      setPreviewStudent((prev) => prev ? { ...prev, ...quizStudentPatch(prev, outcome, lessonId, MATH_CURRICULUM) } : prev);
       return;
     }
     void refreshCity().catch(console.error);

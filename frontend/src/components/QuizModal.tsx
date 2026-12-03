@@ -64,7 +64,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
   const timeoutRequested = useRef<string | null>(null);
   const mounted = useRef(true);
   const isPreview = previewGreenIndex !== undefined;
-  const { capacity, costPerQuestion, recoveryAmount, recoveryMinutes } = energySettings;
+  const { capacity, costPerQuiz, recoveryAmount, recoveryMinutes } = energySettings;
   const nextRecoveryAmount = Math.min(recoveryAmount, capacity - energy);
   const beforeStart = quiz === null;
   const focus = useDialogFocus(visible, () => {
@@ -173,7 +173,7 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
         completedAt, durationSeconds: Math.floor((completedAt - quiz.startedAt) / 1000),
         completionReason: now >= quiz.deadlineAt ? 'timeout' : 'submitted',
         answers, outcome: computeQuizOutcome(answers.filter((item) => item.isCorrect).length, answers.length, previewGreenIndex,
-          answers.filter((item) => item.firstAnswerCorrect).length, quizResumeIndex(quiz.decisions) === quiz.questions.length),
+          answers.filter((item) => item.firstAnswerCorrect).length),
       };
     });
   }, [quiz, run, previewGreenIndex]);
@@ -305,8 +305,8 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
             <p className="text-sm text-slate-600">Đồng hồ bắt đầu khi bạn vào bài và tiếp tục chạy nếu bạn đóng cửa sổ.</p>
             {!isPreview && <div className="rounded-xl bg-violet-50 p-3 text-sm text-violet-950">
               <p className="flex items-center gap-1.5 font-bold"><Zap size={16} aria-hidden="true" /> Năng lượng {energy}/{capacity}</p>
-              <p className="mt-1">Mỗi câu dùng {costPerQuestion} năng lượng, tối đa {capacity} mỗi bài. Hồi {recoveryAmount} năng lượng mỗi {recoveryMinutes} phút.</p>
-              {energy === 0 && <p className="mt-1 font-semibold">Hết năng lượng. Em hãy nghỉ mắt một chút nhé!</p>}
+              <p className="mt-1">Mỗi bài dùng {costPerQuiz} năng lượng. Hồi {recoveryAmount} năng lượng mỗi {recoveryMinutes} phút.</p>
+              {energy < costPerQuiz && <p className="mt-1 font-semibold">Chưa đủ năng lượng để mở bài. Em hãy nghỉ mắt một chút nhé!</p>}
               {nextEnergyAt !== null && energySeconds !== null &&
                 <p className="mt-1 font-semibold">{energySeconds > 0 ? `Hồi ${nextRecoveryAmount} năng lượng sau ${renderTime(energySeconds)}` : 'Đang cập nhật năng lượng…'}</p>}
             </div>}
@@ -318,17 +318,16 @@ export function QuizModal({ zoneMeta, initialQuiz = null, previewGreenIndex, pre
                 </select>
               </label>
             )}
-            <button type="button" onClick={start} disabled={pending || (!isPreview && energy === 0)} className={primary}>{pending ? 'Đang mở bài…' : 'Bắt đầu hoặc tiếp tục'}</button>
+            <button type="button" onClick={start} disabled={pending || (!isPreview && energy < costPerQuiz)} className={primary}>{pending ? 'Đang mở bài…' : 'Bắt đầu hoặc tiếp tục'}</button>
           </div>
         ) : quiz.status === 'completed' ? (
           <div className="space-y-3">
             <h3 className="text-xl font-extrabold text-slate-900">{quiz.completionReason === 'timeout' ? 'Nộp tự động khi hết giờ' : 'Đã nộp bài'} · {quiz.outcome.correctCount}/{quiz.outcome.totalQuestions} câu đúng</h3>
             {quiz.outcome.coinsEarned > 0 && <RewardBurst key={quiz.attemptId} asset="coin" label={`+${quiz.outcome.coinsEarned} xu`} />}
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <dl className="grid grid-cols-3 gap-2">
               {[
                 ['Xu nhận được', `+${quiz.outcome.coinsEarned}`, 'bg-amber-50 text-amber-900'],
                 ['Lượt xúc xắc', `+${quiz.outcome.diceTurnsEarned}`, 'bg-indigo-50 text-indigo-900'],
-                ['Điểm Xanh', `${quiz.outcome.greenDelta > 0 ? '+' : ''}${quiz.outcome.greenDelta}`, 'bg-emerald-50 text-emerald-900'],
                 ['Điểm học tập', `+${quiz.outcome.scoreEarned}`, 'bg-violet-50 text-violet-900'],
               ].map(([label, value, color]) => (
                 <div key={label} className={`rounded-xl px-3 py-2 ${color}`}>

@@ -8,7 +8,6 @@ import handler from '../api/gameplay';
 import { firebaseAdmin } from '../server/firebaseAdmin';
 import { BOARD_LAYOUT_VERSION, defaultBoardTiles, noBoardEffect } from '../src/types/board';
 import { MATH_CURRICULUM } from '../src/types/mathBank';
-import { GAME_RULES } from '../src/constants/gameConfig';
 import { defaultEnergySettings } from '../src/types/energy';
 
 const projectId = 'demo-educity';
@@ -21,8 +20,7 @@ process.env.CRON_SECRET = 'test-only-cron-secret';
 const { db } = firebaseAdmin();
 const server = createServer(handler);
 const zone = 'zone-lesson-1';
-const { capacity, costPerQuestion, recoveryAmount, recoveryMinutes } = defaultEnergySettings;
-const fullRecoveryMs = Math.ceil(capacity / recoveryAmount) * recoveryMinutes * 60_000;
+const { capacity, costPerQuiz, recoveryMinutes } = defaultEnergySettings;
 const fixture = (id: string) => ({
   id, name: 'Học sinh thử nghiệm', className: '5A1', coins: 50, diamonds: 5, greenIndex: 65,
   diceTurns: 2, competitionScore: 0, buildings: [], likedStudentIds: [], completedZoneIds: [],
@@ -177,7 +175,7 @@ test('deferred questions survive reload and concurrent submits share one reward'
     post(student.idToken, { ...open, requestId: 'start-2' }),
   ]);
   assert.equal(started.attemptId, second.attemptId);
-  assert.equal((await db.doc(`students/${student.localId}`).get()).get('energy'), capacity - 3 * costPerQuestion);
+  assert.equal((await db.doc(`students/${student.localId}`).get()).get('energy'), capacity - costPerQuiz);
   assert.equal(started.deadlineAt - started.startedAt, 90_000);
   assert.equal('correctIndex' in started.questions[0], false);
   const { attemptId } = started;
@@ -207,12 +205,11 @@ test('deferred questions survive reload and concurrent submits share one reward'
   ]);
   assert.deepEqual(first, retry);
   assert.equal(first.outcome.correctCount, 1);
-  assert.equal(first.outcome.greenDelta, GAME_RULES.QUIZ_COMPLETION_GREEN_BONUS);
   assert.equal(first.answers[1].firstAnswerCorrect, false);
   const saved = await db.doc(`students/${student.localId}`).get();
   assert.equal(saved.get('coins'), 60);
-  assert.equal(saved.get('greenIndex'), 67);
-  assert.equal(saved.get('energy'), capacity - 3 * costPerQuestion);
+  assert.equal(saved.get('greenIndex'), 65);
+  assert.equal(saved.get('energy'), capacity - costPerQuiz);
   assert.equal((await db.collection('quiz_attempts').where('studentId', '==', student.localId).get()).size, 1);
 });
 
@@ -230,7 +227,7 @@ test('server expiry sweep grades saved answers and ignores subsequent input', as
   assert.equal(finished.completionReason, 'timeout');
   assert.equal(finished.durationSeconds, 120);
   assert.equal(finished.outcome.correctCount, 1);
-  assert.equal(finished.outcome.greenDelta, -5);
+  assert.equal((await db.doc(`students/${other.localId}`).get()).get('greenIndex'), 65);
   assert.equal(finished.answers[1].status, 'unanswered');
 });
 
@@ -241,11 +238,11 @@ test('new quizzes require recovered energy and retrying a start spends it only o
   const interval = recoveryMinutes * 60_000;
   await ref.update({ energy: 0, energyUpdatedAt: Date.now() });
   const blocked = await post(account.idToken, start, 409);
-  assert.match(blocked.error, /cần 15 năng lượng/);
+  assert.match(blocked.error, /cần 5 năng lượng/);
   assert.equal((await ref.get()).get('energy'), 0);
   assert.equal((await db.doc(`quiz_active/${account.localId}`).get()).exists, false);
 
-  await ref.update({ energyUpdatedAt: Date.now() - 8 * interval });
+  await ref.update({ energyUpdatedAt: Date.now() - 3 * interval });
   const quiz = await post(account.idToken, start);
   assert.equal(quiz.questions.length, 3);
   assert.equal((await post(account.idToken, start)).attemptId, quiz.attemptId);
@@ -300,6 +297,8 @@ test('build, upgrade and board actions commit a retry only once', async () => {
   assert.equal(retry.student.buildings[0].level, 2);
   assert.equal(retry.student.diamonds, built.student.diamonds - tier.diamonds);
   assert.equal(retry.student.competitionScore, built.student.competitionScore + tier.score);
+  assert.equal(upgraded.student.greenIndex, built.student.greenIndex - 2);
+  assert.equal(retry.student.greenIndex, upgraded.student.greenIndex);
   const roll = { action: 'city', kind: 'roll', requestId: 'roll-1', expectedBoardVersion: 0 };
   const played = await post(student.idToken, roll);
   const retried = await post(student.idToken, roll);
@@ -352,7 +351,6 @@ test('static math lessons exclude archived and pending-review questions', async 
   await post(other.idToken, { action: 'start', lessonId: 'zone-lesson-6', requestId: 'archived-lesson-test' }, 404);
   await oldLesson.delete();
   await oldQuestion.delete();
-  await db.doc(`students/${other.localId}`).update({ energyUpdatedAt: Date.now() - fullRecoveryMs });
   const review = await post(other.idToken, { action: 'start', lessonId: 'zone-lesson-7', requestId: 'shared-math-pool' });
   assert.equal(review.title, 'Ôn tập tổng hợp');
   assert.deepEqual(review.questions.map(({ id }: { id: string }) => id).sort(), ['qa', 'qb', 'qc']);
@@ -492,7 +490,6 @@ test('hint purchases survive reload, charge exactly once and keep first-answer a
   await post(admin.idToken, { action: 'save-hints', freePerQuestion: 1, paidCost: 5, maxPaidQuestions: 2 });
   await post(teacher.idToken, { action: 'save-hints', freePerQuestion: 1, paidCost: 1, maxPaidQuestions: 2 }, 403);
   const ref = db.doc(`students/${student.localId}`);
-  await ref.update({ energyUpdatedAt: Date.now() - fullRecoveryMs });
   const quiz = await post(student.idToken, { action: 'start', lessonId: zone, examId: 'exam-1', requestId: 'hint-session' });
   const { attemptId } = quiz;
   const balance = (await ref.get()).get('coins');
@@ -559,13 +556,10 @@ test('teacher-created lessons appear on student maps and retain active assignmen
     });
   }
   await questions.commit();
-  const learner = db.doc(`students/${student.localId}`);
-  await learner.update({ energyUpdatedAt: Date.now() - fullRecoveryMs });
   const first = await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-1' });
   assert.equal(first.questions.length, 10);
   assert.equal(first.title, draft.title);
   await answerCorrectly(student.idToken, first);
-  await learner.update({ energyUpdatedAt: Date.now() - fullRecoveryMs });
   const next = await post(student.idToken, { action: 'start', lessonId, requestId: 'custom-2' });
   const seen = new Set(first.questions.map(({ id }: { id: string }) => id));
   assert.equal(next.questions.filter(({ id }: { id: string }) => !seen.has(id)).length, 2);
@@ -586,7 +580,7 @@ test('teachers can configure the energy used by student accounts and full exams'
   const ref = db.doc(`students/${account.localId}`);
   const settingsRef = db.doc('game_settings/energy');
   const previous = await settingsRef.get();
-  const config = { capacity: 9, costPerQuestion: 4, recoveryAmount: 3, recoveryMinutes: 7 };
+  const config = { capacity: 9, costPerQuiz: 4, recoveryAmount: 3, recoveryMinutes: 7 };
   const read = { action: 'energy-settings' };
   const save = { action: 'save-energy-settings', ...config };
   const progress = { action: 'city', kind: 'progress' };
@@ -594,7 +588,10 @@ test('teachers can configure the energy used by student accounts and full exams'
     assert.deepEqual(await post(teacher.idToken, read), defaultEnergySettings);
     await post(account.idToken, read, 403);
     await post(account.idToken, save, 403);
-    await post(teacher.idToken, { ...save, costPerQuestion: 10 }, 400);
+    const { costPerQuiz: legacyCost, ...legacySettings } = config;
+    await settingsRef.set({ ...legacySettings, costPerQuestion: legacyCost });
+    assert.deepEqual(await post(teacher.idToken, read), config);
+    await post(teacher.idToken, { ...save, costPerQuiz: 10 }, 400);
     await post(teacher.idToken, { ...save, recoveryMinutes: 0 }, 400);
     assert.deepEqual(await post(teacher.idToken, save), config);
     assert.deepEqual(await post(admin.idToken, read), config);
@@ -602,14 +599,14 @@ test('teachers can configure the energy used by student accounts and full exams'
     assert.equal(city.student.energy, 9);
     assert.deepEqual(city.energySettings, config);
 
-    await ref.update({ energy: 4, energyUpdatedAt: Date.now() - 7 * 60_000 });
-    assert.equal((await post(account.idToken, progress)).student.energy, 7);
+    await ref.update({ energy: 0, energyUpdatedAt: Date.now() - 7 * 60_000 });
+    assert.equal((await post(account.idToken, progress)).student.energy, 3);
     const start = { action: 'start', lessonId: zone, examId: 'exam-1', requestId: 'configured-energy' };
-    assert.match((await post(account.idToken, start, 409)).error, /cần 9 năng lượng/);
+    assert.match((await post(account.idToken, start, 409)).error, /cần 4 năng lượng/);
     await ref.update({ energyUpdatedAt: Date.now() - 7 * 60_000 });
     const started = await post(account.idToken, start);
     assert.equal(started.questions.length, 3);
-    assert.equal((await ref.get()).get('energy'), 0);
+    assert.equal((await ref.get()).get('energy'), 2);
     assert.equal((await post(account.idToken, start)).attemptId, started.attemptId);
   } finally {
     if (previous.exists) await settingsRef.set(previous.data()!);
